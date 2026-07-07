@@ -8,8 +8,8 @@
         description: Gestión de contenedores Docker
     - Caddy:
         icon: caddy
-        href: http://192.168.100.13:8080
-        description: Proxy inverso
+        href: http://192.168.100.13:8080/app/configure
+        description: MediaFusion frontend (clipboard fix vía Caddy)
 
 - Dashboard:
     - Homepage:
@@ -42,5 +42,5 @@
         description: Estado de servicios
     - Watchtower:
         icon: watchtower
-        href: http://192.168.100.13:8080
-        description: Actualización automática de contenedores
+        href: http://192.168.100.13:8080/app/configure
+        description: Actualización automática (headless, sin UI)

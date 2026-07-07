@@ -8,7 +8,10 @@ $ports = @(
     @{ Port = 3335; Dest = 7000; Service = "trakt-catalog" },
     @{ Port = 3336; Dest = 8000; Service = "Comet" },
     @{ Port = 3337; Dest = 8000; Service = "MediaFusion" },
-    @{ Port = 8080; Dest = 80;   Service = "Caddy" }
+    @{ Port = 8080; Dest = 80;   Service = "Caddy" },
+    @{ Port = 3000; Dest = 3000; Service = "Homepage" },
+    @{ Port = 3001; Dest = 3001; Service = "Uptime Kuma" },
+    @{ Port = 9000; Dest = 9000; Service = "Portainer" }
 )
 
 $lanIP = "192.168.100.13"
