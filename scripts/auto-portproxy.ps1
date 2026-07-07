@@ -13,9 +13,26 @@ $ports = @(
     @{Port=9000; Service="Portainer"}
 )
 
-$lanIP = "192.168.100.13"
-
 Write-Host "=== Auto PortProxy WSL2 ===" -ForegroundColor Cyan
+
+# Detectar IP LAN automáticamente
+$lanIP = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
+    $_.InterfaceAlias -notmatch "Loopback|WSL|Hyper-V|vEthernet|Virtual|Bluetooth|VMware|Docker" -and
+    $_.IPAddress -match "^\d+\.\d+\.\d+\.\d+$" -and
+    $_.IPAddress -notlike "127.*" -and
+    $_.IPAddress -notlike "169.254.*" -and
+    $_.PrefixOrigin -eq "Dhcp"
+} | Select-Object -First 1 -ExpandProperty IPAddress)
+if (-not $lanIP) {
+    # Fallback: primera IP 192.168.x.x
+    $lanIP = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
+        $_.IPAddress -like "192.168.*"
+    } | Select-Object -First 1 -ExpandProperty IPAddress)
+}
+if (-not $lanIP) {
+    Write-Error "No se pudo detectar la IP LAN del servidor."
+    exit 1
+}
 
 # Obtener IP de WSL2
 $wslIP = (wsl -- sh -c "hostname -I 2>/dev/null | awk '{print \$1}'") 2>$null
@@ -27,7 +44,8 @@ if (-not $wslIP) {
     exit 1
 }
 
-Write-Host "WSL2 IP: $wslIP, LAN IP: $lanIP" -ForegroundColor Green
+Write-Host "WSL2 IP: $wslIP" -ForegroundColor Green
+Write-Host "LAN IP: $lanIP  (detectada automáticamente)" -ForegroundColor Green
 
 # Limpiar reglas anteriores
 Write-Host "`nLimpiando reglas anteriores..."
