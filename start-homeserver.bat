@@ -8,9 +8,9 @@ echo ========================================
 
 :: 1. Iniciar Docker en WSL
 echo [1/3] Iniciando Docker en WSL...
-wsl -d Ubuntu -e sudo service docker start
+wsl -d Ubuntu -u root service docker start 2>nul
 if errorlevel 1 (
-    echo [!] Error al iniciar Docker. Revisa WSL.
+    echo [!] No se pudo iniciar Docker. Asegurate de tener WSL corriendo.
     pause
     exit /b 1
 )
@@ -18,7 +18,7 @@ echo   OK
 
 :: 2. Levantar contenedores
 echo [2/3] Levantando servicios...
-wsl -d Ubuntu -e bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml down 2>/dev/null && docker compose -f compose/docker-compose.yml up -d"
+wsl -d Ubuntu -u root -e bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml down 2>/dev/null && docker compose -f compose/docker-compose.yml up -d"
 if errorlevel 1 (
     echo [!] Error al levantar servicios.
     pause
