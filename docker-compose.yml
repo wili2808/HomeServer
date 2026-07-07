@@ -1,0 +1,9 @@
+# ============================================================================
+# HomeServer - Wrapper principal
+# ============================================================================
+# Delega en compose/docker-compose.yml para que los stacks queden
+# organizados dentro de la carpeta compose/.
+# https://docs.docker.com/compose/how-tos/multiple-compose-files/include/
+
+include:
+  - compose/docker-compose.yml

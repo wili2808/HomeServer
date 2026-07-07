@@ -1,0 +1,64 @@
+# HomeServer - Caddyfile
+# ──────────────────────────────────────────
+# Config LOCAL (funciona ahora, sin dominio)
+# NOTA: Las rutas por subpath (/comet/, /homepage/, etc.)
+# no funcionan con Stremio addons. Para eso necesitas
+# subdominios con dominio real (ver sección CLOUDFLARE).
+# ──────────────────────────────────────────
+:80 {
+    # ── Proxy a servicios existentes ──────────────────────────────────────
+    handle_path /comet/* {
+        reverse_proxy comet:8000
+    }
+    handle_path /portainer/* {
+        reverse_proxy portainer:9000
+    }
+    handle_path /homepage/* {
+        reverse_proxy homepage:3000
+    }
+    handle_path /uptime/* {
+        reverse_proxy uptime-kuma:3001
+    }
+    handle_path /catalog/* {
+        reverse_proxy trakt-catalog:7000
+    }
+    handle_path /trakt/* {
+        reverse_proxy trakt-sync:7000
+    }
+
+    # ── MediaFusion patched frontend ──────────────────────────────────────
+    handle_path /app/* {
+        root * /mediafusion-dist
+        try_files {path} /index.html
+        file_server
+    }
+
+    # ── Catch-all: proxy to MediaFusion API ──────────────────────────────
+    handle {
+        reverse_proxy mediafusion:8000
+    }
+}
+
+# ──────────────────────────────────────────
+# Config CLOUDFLARE (activar cuando tengas dominio)
+# Reemplaza 'tudominio.com' y descomenta abajo
+# ──────────────────────────────────────────
+# tudominio.com {
+#     @homepage host homepage.tudominio.com
+#     handle @homepage { reverse_proxy homepage:3000 }
+#     
+#     @comet host comet.tudominio.com
+#     handle @comet { reverse_proxy comet:8000 }
+#     
+#     @catalog host catalog.tudominio.com
+#     handle @catalog { reverse_proxy trakt-catalog:7000 }
+#     
+#     @trakt host trakt.tudominio.com
+#     handle @trakt { reverse_proxy trakt-sync:7000 }
+#     
+#     @portainer host portainer.tudominio.com
+#     handle @portainer { reverse_proxy portainer:9000 }
+#     
+#     @uptime host uptime.tudominio.com
+#     handle @uptime { reverse_proxy uptime-kuma:3001 }
+# }

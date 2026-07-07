@@ -1,0 +1,24 @@
+# ============================================================================
+# HomeServer - Orquestador Principal
+# ============================================================================
+# Incluye los stacks de servicios por fase.
+# Todos los servicios comparten la red 'homeserver'.
+
+include:
+  - infrastructure.yml
+  - media.yml
+  - monitoring.yml
+  - development.yml
+  - trakt-sync.yml
+  - catalog.yml
+
+volumes:
+  portainer_data:
+  caddy_data:
+    external: true
+    name: homeserver_caddy_data
+
+networks:
+  default:
+    name: homeserver
+    driver: bridge

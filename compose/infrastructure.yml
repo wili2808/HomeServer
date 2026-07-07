@@ -1,0 +1,35 @@
+# ============================================================================
+# Infraestructura - Portainer, Caddy, Cloudflare Tunnel
+# ============================================================================
+
+services:
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: portainer
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+
+  caddy:
+    image: caddy:latest
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+      - "443:443"
+    volumes:
+      - ../configs/caddy/Caddyfile:/etc/caddy/Caddyfile
+      - ../configs/caddy/mediafusion-dist:/mediafusion-dist
+      - caddy_data:/data
+
+  # cloudflare-tunnel:
+  #   image: cloudflare/cloudflared:latest
+  #   container_name: cloudflare-tunnel
+  #   restart: unless-stopped
+  #   command: tunnel --no-autoupdate run
+  #   environment:
+  #     - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+  # Re-activar cuando tengas un dominio y token de Cloudflare

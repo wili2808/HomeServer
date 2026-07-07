@@ -1,0 +1,15 @@
+# ============================================================================
+# Dashboard y Desarrollo - Homepage + futuras herramientas
+# ============================================================================
+
+services:
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ../configs/homepage:/app/config
+      - ../assets:/app/public/assets
+      - /var/run/docker.sock:/var/run/docker.sock

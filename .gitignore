@@ -1,0 +1,51 @@
+# Variables privadas
+.env
+.env.local
+.env.prod
+.env.production
+
+# Pero NO ignorar .env.example
+!.env.example
+
+# Datos persistentes
+data/
+backups/
+
+# Logs
+logs/
+*.log
+
+# VSCode
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+*.pid
+
+# Certificados
+*.pem
+*.key
+
+# SSH
+*.pub
+id_*
+
+# Documentos con credenciales
+CuentaPass.md
+addonsConfigs.md
+
+# Node
+node_modules/
+
+# Temporales
+tmp/
+
+# Montura multimedia externa
+media/
+
+# Dependencias de build temporal (no el Dockerfile)
+.build/**/node_modules/
+.build/**/package-lock.json

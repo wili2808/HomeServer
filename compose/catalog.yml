@@ -1,0 +1,62 @@
+# ============================================================================
+# Catálogos Trakt - Addon de Stremio con PostgreSQL + Redis
+# ============================================================================
+# Muestra tus listas de Trakt (history, watchlist, etc.) como catálogos
+# en Stremio. Requiere PostgreSQL y Redis para funcionar.
+# https://github.com/redd-ravenn/stremio-trakt-addon
+
+services:
+  catalog-db:
+    image: postgres:16-alpine
+    container_name: catalog-db
+    restart: unless-stopped
+    volumes:
+      - catalog-db-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: trakt
+      POSTGRES_PASSWORD: trakt_pass
+      POSTGRES_DB: trakt_catalog
+
+  catalog-cache:
+    image: redis:7-alpine
+    container_name: catalog-cache
+    restart: unless-stopped
+
+  trakt-catalog:
+    build: ../.build/trakt-catalog
+    container_name: trakt-catalog
+    image: homeserver-trakt-catalog
+    restart: unless-stopped
+    ports:
+      - "3335:7000"
+    environment:
+      PORT: 7000
+      BASE_URL: http://192.168.100.13:3335
+      DB_USER: trakt
+      DB_HOST: catalog-db
+      DB_NAME: trakt_catalog
+      DB_PASSWORD: trakt_pass
+      DB_PORT: 5432
+      DB_MAX_CONNECTIONS: 20
+      DB_IDLE_TIMEOUT: 30000
+      DB_CONNECTION_TIMEOUT: 2000
+      REDIS_HOST: catalog-cache
+      REDIS_PORT: 6379
+      TRAKT_CLIENT_ID: ${TRAKT_CATALOG_CLIENT_ID}
+      TRAKT_CLIENT_SECRET: ${TRAKT_CATALOG_CLIENT_SECRET}
+      TMDB_CACHE_DURATION: 1d
+      TRAKT_CACHE_DURATION: 1d
+      TRAKT_HISTORY_FETCH_INTERVAL: 1d
+      LOG_LEVEL: info
+      NODE_ENV: production
+    volumes:
+      - ./data/catalog-cache:/usr/src/app/cache
+      - ./data/catalog-log:/usr/src/app/log
+    depends_on:
+      catalog-db:
+        condition: service_started
+      catalog-cache:
+        condition: service_started
+
+volumes:
+  catalog-db-data:

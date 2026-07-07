@@ -1,0 +1,115 @@
+# ============================================================================
+# Multimedia - MyTrakt, AIOStreams, Torrentio, Comet, MediaFusion, SubMaker
+# ============================================================================
+# Algunos servicios pueden requerir imágenes Docker no oficiales.
+# Se completarán a medida que se investigue cada proyecto.
+
+services:
+  # mytrakt: (disabled - image does not exist on Docker Hub)
+  #   image: l3v3l1/mytrakt:latest
+  #   container_name: mytrakt
+  #   restart: unless-stopped
+  #   ports:
+  #     - "8080:8080"
+  #   environment:
+  #     - CLIENT_ID=${MYTRAKT_CLIENT_ID}
+  #     - CLIENT_SECRET=${MYTRAKT_CLIENT_SECRET}
+  #     - USERNAME=${MYTRAKT_USERNAME}
+
+  # --- Stream addons self-hosted con Real-Debrid ---
+
+  comet:
+    image: ghcr.io/g0ldyy/comet:latest
+    container_name: comet
+    restart: unless-stopped
+    ports:
+      - "3336:8000"
+    environment:
+      - DEBRID_API_KEY=${REAL_DEBRID_API_KEY}
+      - DEBRID_SERVICE=realdebrid
+      - COMET_ADDON_NAME=Comet
+      - SCRAPE_DMM=true
+      - SCRAPE_ZILEAN=true
+      - SCRAPE_TORRENTIO=true
+      - SCRAPE_COMET=true
+      - SCRAPE_MEDIAFUSION=true
+      - MEDIAFUSION_URL=https://mediafusion.elfhosted.com
+      - SCRAPE_STREMTHRU=true
+      - STREMTHRU_SCRAPE_URL=https://stremthru.13377001.xyz
+      - DMM_INGEST_ENABLED=true
+
+  mediafusion-db:
+    image: postgres:17-alpine
+    container_name: mediafusion-db
+    restart: unless-stopped
+    volumes:
+      - mediafusion-db-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: mediafusion
+      POSTGRES_PASSWORD: mediafusion_pass
+      POSTGRES_DB: mediafusion
+
+  mediafusion-cache:
+    image: redis:7-alpine
+    container_name: mediafusion-cache
+    restart: unless-stopped
+
+  mediafusion:
+    image: mhdzumair/mediafusion:6.0.0-beta.25
+    container_name: mediafusion
+    restart: unless-stopped
+    ports:
+      - "3337:8000"
+    depends_on:
+      - mediafusion-db
+      - mediafusion-cache
+    environment:
+      - POSTGRES_URI=postgresql://mediafusion:mediafusion_pass@mediafusion-db:5432/mediafusion
+      - REDIS_URL=redis://mediafusion-cache:6379
+      - MEDIAFUSION_PORT=8000
+      - MEDIAFUSION_HOST=0.0.0.0
+      - HOST_URL=http://localhost:3337
+      - IS_PUBLIC_INSTANCE=true
+      - LIVE_SEARCH_STREAMS=true
+      - IS_SCRAP_FROM_TORRENTIO=true
+      - TORRENTIO_URL=https://torrentio.strem.fun
+      - IS_SCRAP_FROM_ZILEAN=true
+      - ZILEAN_URL=https://zilean.elfhosted.com
+      - IS_SCRAP_FROM_MEDIAFUSION=true
+      - IS_SCRAP_FROM_PUBLIC_INDEXERS=true
+      - IS_SCRAP_FROM_DMM_HASHLIST=true
+      - CONTACT_EMAIL=admin@homeserver.local
+      - API_PASSWORD=${MEDIAFUSION_API_PASSWORD}
+      - TMDB_API_KEY=${TMDB_API_KEY}
+      - SECRET_KEY=${MEDIAFUSION_SECRET_KEY}
+
+  mediafusion-worker:
+    image: mhdzumair/mediafusion:6.0.0-beta.25
+    container_name: mediafusion-worker
+    restart: unless-stopped
+    depends_on:
+      - mediafusion-db
+      - mediafusion-cache
+    environment:
+      - POSTGRES_URI=postgresql://mediafusion:mediafusion_pass@mediafusion-db:5432/mediafusion
+      - REDIS_URL=redis://mediafusion-cache:6379
+      - HOST_URL=http://localhost:3337
+      - IS_PUBLIC_INSTANCE=true
+      - LIVE_SEARCH_STREAMS=true
+      - IS_SCRAP_FROM_TORRENTIO=true
+      - TORRENTIO_URL=https://torrentio.strem.fun
+      - IS_SCRAP_FROM_ZILEAN=true
+      - ZILEAN_URL=https://zilean.elfhosted.com
+      - IS_SCRAP_FROM_MEDIAFUSION=true
+      - IS_SCRAP_FROM_PUBLIC_INDEXERS=true
+      - IS_SCRAP_FROM_DMM_HASHLIST=true
+      - CONTACT_EMAIL=admin@homeserver.local
+      - API_PASSWORD=${MEDIAFUSION_API_PASSWORD}
+      - TMDB_API_KEY=${TMDB_API_KEY}
+      - SECRET_KEY=${MEDIAFUSION_SECRET_KEY}
+    command: ["mediafusion-worker"]
+
+volumes:
+  mediafusion-db-data:
+    external: true
+    name: homeserver_mediafusion-db-data
