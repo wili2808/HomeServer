@@ -60,3 +60,8 @@ services:
 
 volumes:
   catalog-db-data:
+
+networks:
+  default:
+    name: homeserver
+    external: true

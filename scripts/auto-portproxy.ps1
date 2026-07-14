@@ -8,6 +8,8 @@ $ports = @(
     @{Port=3336; Service="Comet"},
     @{Port=3337; Service="MediaFusion"},
     @{Port=8080; Service="Caddy"},
+    @{Port=3232; Service="AIOMetadata"},
+    @{Port=3338; Service="AIOStreams"},
     @{Port=3000; Service="Homepage"},
     @{Port=3001; Service="Uptime Kuma"},
     @{Port=9000; Service="Portainer"}

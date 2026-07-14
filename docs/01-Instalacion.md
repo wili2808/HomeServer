@@ -43,4 +43,4 @@
 | Portainer  | http://localhost:9000  |
 | Homepage   | http://localhost:3000  |
 | Uptime Kuma| http://localhost:3001  |
-| MyTrakt    | http://localhost:8080  |
+

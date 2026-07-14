@@ -25,6 +25,12 @@
     handle_path /trakt/* {
         reverse_proxy trakt-sync:7000
     }
+    handle_path /metadata/* {
+        reverse_proxy aiometadata:3232
+    }
+    handle_path /aiostreams/* {
+        reverse_proxy aiostreams:3000
+    }
 
     # ── MediaFusion patched frontend ──────────────────────────────────────
     handle_path /app/* {
@@ -54,7 +60,9 @@
 #     handle @catalog { reverse_proxy trakt-catalog:7000 }
 #     
 #     @trakt host trakt.tudominio.com
-#     handle @trakt { reverse_proxy trakt-sync:7000 }
+    #     handle @trakt { reverse_proxy trakt-sync:7000 }
+    #     @metadata host metadata.tudominio.com
+    #     handle @metadata { reverse_proxy aiometadata:3232 }
 #     
 #     @portainer host portainer.tudominio.com
 #     handle @portainer { reverse_proxy portainer:9000 }

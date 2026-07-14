@@ -13,3 +13,8 @@ services:
       - ../configs/homepage:/app/config
       - ../assets:/app/public/assets
       - /var/run/docker.sock:/var/run/docker.sock
+
+networks:
+  default:
+    name: homeserver
+    external: true

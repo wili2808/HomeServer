@@ -1,33 +1,51 @@
 # ============================================================================
-# Multimedia - MyTrakt, AIOStreams, Torrentio, Comet, MediaFusion, SubMaker
+# Multimedia - Comet, MediaFusion, AIOMetadata, SubMaker
 # ============================================================================
 # Algunos servicios pueden requerir imágenes Docker no oficiales.
 # Se completarán a medida que se investigue cada proyecto.
 
 services:
-  # mytrakt: (disabled - image does not exist on Docker Hub)
-  #   image: l3v3l1/mytrakt:latest
-  #   container_name: mytrakt
-  #   restart: unless-stopped
-  #   ports:
-  #     - "8080:8080"
-  #   environment:
-  #     - CLIENT_ID=${MYTRAKT_CLIENT_ID}
-  #     - CLIENT_SECRET=${MYTRAKT_CLIENT_SECRET}
-  #     - USERNAME=${MYTRAKT_USERNAME}
-
   # --- Stream addons self-hosted con Real-Debrid ---
 
+  # ── Comet DB (PostgreSQL) ──────────────────────────────────────────────
+  comet-db:
+    image: postgres:17-alpine
+    container_name: comet-db
+    restart: unless-stopped
+    volumes:
+      - comet-db-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: comet
+      POSTGRES_PASSWORD: ${COMET_DB_PASSWORD}
+      POSTGRES_DB: comet
+
+  # ── Comet (supercharged) ──────────────────────────────────────────────
   comet:
     image: ghcr.io/g0ldyy/comet:latest
     container_name: comet
     restart: unless-stopped
     ports:
       - "3336:8000"
+    depends_on:
+      - comet-db
     environment:
+      # Debrid
       - DEBRID_API_KEY=${REAL_DEBRID_API_KEY}
       - DEBRID_SERVICE=realdebrid
       - COMET_ADDON_NAME=Comet
+
+      # PostgreSQL (persistente, en vez de SQLite efímero)
+      - DATABASE_TYPE=postgresql
+      - DATABASE_URL=postgresql://comet:${COMET_DB_PASSWORD}@comet-db:5432/comet
+      - DATABASE_POOL_MIN_SIZE=2
+      - DATABASE_POOL_MAX_SIZE=10
+
+      # Workers: 1 para evitar race condition con PostgreSQL
+      - FASTAPI_WORKERS=1
+      - EXECUTOR_MAX_WORKERS=8
+
+      # ── Scrapers ──────────────────────────────────────────────────────
+      # Fuentes de metadatos de torrents
       - SCRAPE_DMM=true
       - SCRAPE_ZILEAN=true
       - SCRAPE_TORRENTIO=true
@@ -36,7 +54,47 @@ services:
       - MEDIAFUSION_URL=https://mediafusion.elfhosted.com
       - SCRAPE_STREMTHRU=true
       - STREMTHRU_SCRAPE_URL=https://stremthru.13377001.xyz
+
+      # ── DMM Ingester (hashlists de Debrid Media Manager) ──────────────
       - DMM_INGEST_ENABLED=true
+      - DMM_INGEST_INTERVAL=86400
+      - DMM_INGEST_CONCURRENT_WORKERS=4
+      - DMM_INGEST_BATCH_SIZE=100
+
+      # ── Background Scraper ────────────────────────────────────────────
+      # Precachea contenido popular en segundo plano
+      - BACKGROUND_SCRAPER_ENABLED=true
+      - BACKGROUND_SCRAPER_INTERVAL=3600
+      - BACKGROUND_SCRAPER_CONCURRENT_WORKERS=4
+      - BACKGROUND_SCRAPER_MAX_MOVIES_PER_RUN=50
+      - BACKGROUND_SCRAPER_MAX_SERIES_PER_RUN=25
+      - BACKGROUND_SCRAPER_ENABLE_DEMAND_PRIORITY=true
+      - BACKGROUND_SCRAPER_SUCCESS_TTL=604800
+      - BACKGROUND_SCRAPER_FAILURE_BASE_BACKOFF=3600
+
+      # ── CometNet (P2P) ───────────────────────────────────────────────
+      # Red P2P que comparte metadata entre instancias de Comet
+      # Deshabilitado temporalmente — requiere accesibilidad pública
+      - COMETNET_ENABLED=false
+
+      # ── HTTP Cache ────────────────────────────────────────────────────
+      - HTTP_CACHE_ENABLED=true
+      - HTTP_CACHE_STREAMS_TTL=3600
+
+      # ── Filtros ───────────────────────────────────────────────────────
+      - SMART_LANGUAGE_DETECTION=true
+
+  # ── AIOStreams (agregador universal, como AIOStreams público pero propio) ──
+  aiostreams:
+    image: ghcr.io/viren070/aiostreams:latest
+    container_name: aiostreams
+    restart: unless-stopped
+    ports:
+      - "3338:3000"
+    environment:
+      - REAL_DEBRID_API_KEY=${REAL_DEBRID_API_KEY}
+      - SECRET_KEY=${AIOSTREAMS_SECRET_KEY}
+      - BASE_URL=http://192.168.100.13:3338
 
   mediafusion-db:
     image: postgres:17-alpine
@@ -68,7 +126,7 @@ services:
       - REDIS_URL=redis://mediafusion-cache:6379
       - MEDIAFUSION_PORT=8000
       - MEDIAFUSION_HOST=0.0.0.0
-      - HOST_URL=http://localhost:3337
+      - HOST_URL=http://192.168.100.13:3337
       - IS_PUBLIC_INSTANCE=true
       - LIVE_SEARCH_STREAMS=true
       - IS_SCRAP_FROM_TORRENTIO=true
@@ -93,7 +151,7 @@ services:
     environment:
       - POSTGRES_URI=postgresql://mediafusion:mediafusion_pass@mediafusion-db:5432/mediafusion
       - REDIS_URL=redis://mediafusion-cache:6379
-      - HOST_URL=http://localhost:3337
+      - HOST_URL=http://192.168.100.13:3337
       - IS_PUBLIC_INSTANCE=true
       - LIVE_SEARCH_STREAMS=true
       - IS_SCRAP_FROM_TORRENTIO=true
@@ -113,3 +171,11 @@ volumes:
   mediafusion-db-data:
     external: true
     name: homeserver_mediafusion-db-data
+  comet-db-data:
+    external: true
+    name: homeserver_comet-db-data
+
+networks:
+  default:
+    name: homeserver
+    external: true

@@ -16,3 +16,8 @@ services:
       SERVER_URL: http://192.168.100.13:3333
     healthcheck:
       disable: true
+
+networks:
+  default:
+    name: homeserver
+    external: true

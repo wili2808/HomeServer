@@ -33,3 +33,8 @@ services:
   #   environment:
   #     - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
   # Re-activar cuando tengas un dominio y token de Cloudflare
+
+networks:
+  default:
+    name: homeserver
+    external: true

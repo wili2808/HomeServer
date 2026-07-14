@@ -22,6 +22,10 @@
         icon: stremio
         href: http://192.168.100.13:3336
         description: Streams con Real-Debrid
+    - AIOMetadata:
+        icon: stremio
+        href: http://192.168.100.13:3232
+        description: Metadata en español (TMDB, Fanart, etc.)
     - trakt-catalog:
         icon: trakt
         href: http://192.168.100.13:3335
@@ -30,6 +34,10 @@
         icon: trakt
         href: http://192.168.100.13:3333
         description: Marcar visto y calificar en Trakt
+    - AIOStreams:
+        icon: stremio
+        href: http://192.168.100.13:3338
+        description: Agregador universal (como el público pero propio)
     - MediaFusion:
         icon: stremio
         href: http://192.168.100.13:3337

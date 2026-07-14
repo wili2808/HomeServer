@@ -18,10 +18,10 @@
 ┌───────▼───────┐   ┌───────▼───────┐   ┌───────▼───────┐
 │  Management   │   │  Multimedia  │   │  Monitoring   │
 │               │   │              │   │               │
-│  Portainer    │   │  MyTrakt     │   │  Watchtower   │
-│  Homepage     │   │  AIOStreams  │   │  Uptime Kuma  │
-│  Cloudflare   │   │  Torrentio   │   │               │
-│               │   │  Comet       │   │               │
+│  Portainer    │   │  AIOStreams  │   │  Watchtower   │
+│  Homepage     │   │  Torrentio   │   │  Uptime Kuma  │
+│  Cloudflare   │   │  Comet       │   │               │
+│               │   │  MediaFusion │   │               │
 │               │   │  MediaFusion │   │               │
 └───────┬───────┘   └───────┬───────┘   └───────┬───────┘
         │                   │                   │

@@ -55,9 +55,6 @@ Poner en marcha infraestructura Docker + addons Stremio auto-hospedados, reempla
 - RD **⏳** vs **⚡️** no funciona: endpoint `instantAvailability` de RD devuelve error 37 (disabled)
 - Worker corre como servicio separado (`mediafusion-worker`)
 
-##### MyTrakt
-- ❌ Imagen `l3v3l1/mytrakt` no existe en Docker Hub. Servicio comentado
-
 ### Puertos
 
 | Puerto | Servicio | Interno | LAN (portproxy) |
@@ -67,6 +64,7 @@ Poner en marcha infraestructura Docker + addons Stremio auto-hospedados, reempla
 | 3336 | Comet | 8000 | ✅ |
 | 3337 | MediaFusion | 8000 | ✅ |
 | 8080 | Caddy (proxy) | 80 | ✅ |
+| 3232 | AIOMetadata | 3232 | ✅ |
 | 3000 | Homepage | 3000 | ❌ (solo localhost) |
 | 3001 | Uptime Kuma | 3001 | ❌ (solo localhost) |
 | 9000 | Portainer | 9000 | ❌ (solo localhost) |
@@ -90,6 +88,45 @@ Poner en marcha infraestructura Docker + addons Stremio auto-hospedados, reempla
 #### Watched History catalogs
 - 4 archivos modificados (manifest.js, catalog.js, trakt.js, configure.html)
 - Dockerfile build local para persistencia
+
+---
+
+## 2026-07-07 — Sesión 4: Homepage, Uptime Kuma y portproxy verificados
+
+### Logros
+
+- **Homepage**: todos los servicios ya están configurados en `configs/homepage/services.yaml` con íconos, URLs y descripciones. Incluye widgets de recursos (CPU, memoria, disco).
+- **Uptime Kuma**: el servicio está en producción con base de datos activa (`kuma.db`). Monitores HTTP configurados desde la UI.
+- **Auto portproxy**: script `scripts/auto-portproxy.ps1` completado con detección automática de IP LAN + WSL2, limpieza y creación de reglas para todos los puertos.
+
+---
+
+## 2026-07-07 — Sesión 4: AIOMetadata desplegado (metadata en español)
+
+### Objetivo
+Unificar la metadata del servidor con soporte español, reemplazando/enriqueciendo la metadata por defecto de Cinemeta.
+
+### Logros
+- **AIOMetadata** desplegado en puerto `:3232` con Redis como caché
+- Fuentes: TMDB (requerida), Fanart.tv, RPDB, MDBList (opcionales)
+- Idioma configurable a `es-ES` desde el panel `/configure`
+- Títulos, descripciones y artwork en español
+- Portal proxy configurado en Caddy (`/metadata/*`)
+- Regla portproxy agregada para `:3232`
+- Servicio incluido en Homepage
+
+### Uso en Stremio
+1. Ir a `http://192.168.100.13:3232/configure` (si no carga, ejecutar `auto-portproxy.ps1` como Admin)
+2. Configurar idioma a `es-ES` y fuentes de metadata deseadas
+3. Guardar e instalar la URL generada en Stremio
+4. Opcional: desinstalar Cinemeta si ya no se necesita
+
+### Uptime Kuma
+- Agregar monitor HTTP → `http://aiometadata:3232/health` (nombre: `AIOMetadata`, intervalo: 60s)
+
+### Próximos pasos actualizados
+
+Ver sección abajo.
 
 ---
 
@@ -142,6 +179,7 @@ Poner en marcha infraestructura Docker + addons Stremio auto-hospedados, reempla
 | trakt-sync | 3333 | ✅ | |
 | trakt-catalog | 3335 | ✅ | Dockerfile custom |
 | caddy | 8080 | ✅ | Proxy con frontend parcheado |
+| aiometadata | 3232 | ✅ | Metadata español (TMDB, Fanart, etc.) |
 | homepage | 3000 | ✅ | Solo localhost |
 | uptime-kuma | 3001 | ✅ | Solo localhost |
 | portainer | 9000 | ✅ | Solo localhost |
@@ -177,19 +215,164 @@ netsh interface portproxy add v4tov4 listenaddress=192.168.100.13 listenport=XXX
 
 ### Próximos pasos
 
-1. 🔲 **Homepage**: agregar monitoreo de servicios (mediafusion, comet, etc.)
-2. 🔲 **Uptime Kuma**: agregar monitors HTTP para cada servicio
-3. 🔲 **Fix portproxy auto**: script que detecte IP de WSL2 y actualice reglas automáticamente
+1. ✅ **Homepage**: agregar monitoreo de servicios (mediafusion, comet, etc.)
+2. ✅ **Uptime Kuma**: agregar monitors HTTP para cada servicio
+3. ✅ **Fix portproxy auto**: script que detecte IP de WSL2 y actualice reglas automáticamente
 4. 🔲 **RD cache check**: investigar cómo la instancia pública de MediaFusion verifica cache (alternativa a `instantAvailability`)
 5. 🔲 **Tailscale** para acceso remoto (gratis, sin dominio)
 6. 🔲 Dominio + Cloudflare Tunnel
-7. 🔲 Spanish Metadata Addon
+7. ✅ **Spanish Metadata Addon**: AIOMetadata desplegado en `:3232` con soporte `es-ES`
 8. 🔲 Eliminar AIOStreams de Stremio
+
+---
+
+---
+
+## 2026-07-08 — Sesión 5: Red compartida `homeserver` + fix streams en TV
+
+### Problema
+Los streams de MediaFusion no se reproducían en la TV. Error: `ConnectionException: failed to connect to localhost/127.0.0.1:3337`.
+
+### Causas
+1. **`HOST_URL=http://localhost:3337`**: MediaFusion generaba URLs de stream con `localhost`. La TV intentaba conectarse a sí misma en vez de al servidor.
+2. **Redes separadas**: Cada compose file creaba su propia red Docker. Uptime Kuma no podía resolver los nombres `comet` ni `mediafusion`.
+
+### Soluciones
+1. **HOST_URL corregido**: Cambiado a `http://192.168.100.13:3337` en `compose/media.yml`.
+2. **Red compartida `homeserver`**: Agregado `networks: default: name: homeserver external: true` a todos los compose files individuales. Ahora todos los servicios comparten la misma red, independientemente de cómo se inicien.
+
+### Archivos modificados
+| Archivo | Cambio |
+|---------|--------|
+| `compose/media.yml` | HOST_URL → 192.168.100.13 + networks: homeserver |
+| `compose/infrastructure.yml` | networks: homeserver |
+| `compose/metadata.yml` | networks: homeserver |
+| `compose/monitoring.yml` | networks: homeserver |
+| `compose/development.yml` | networks: homeserver |
+| `compose/trakt-sync.yml` | networks: homeserver |
+| `compose/catalog.yml` | networks: homeserver |
+
+Para crear la red y recrear:
+```bash
+docker network create homeserver
+docker compose -f compose/docker-compose.yml down
+docker compose -f compose/docker-compose.yml up -d
+```
+
+Luego en Uptime Kuma actualizar monitores a URLs con nombre de contenedor:
+- `http://comet:8000/health`
+- `http://mediafusion:8000/health`
+- `http://aiometadata:3232/health`
 
 ---
 
 ⚠️ Las variables de entorno sensibles viven en `.env` (gitignored).
     `.env` debe copiarse a `compose/.env` después de cada modificación.
+
+---
+
+---
+
+## 2026-07-09 — Sesión 6: Checkmarks por episodio en trakt-catalog
+
+### Objetivo
+Mostrar checkmarks (✔️) por episodio en el detalle de series en Stremio, sincronizados con el historial de Trakt.
+
+### Problemas resueltos
+
+#### Meta handler para episodios
+- **Archivos nuevos**: `src/routes/meta.js` — endpoint `/:config/meta/series/:id.json`
+- **Archivos modificados**: `index.js`, `manifest.js`, `trakt.js`
+- Flujo: Toma IMDB ID → busca TMDB ID → obtiene episodios de TMDB → consulta episodios vistos en Trakt → arma array `videos` con ✔️ en los vistos
+
+#### Trakt API v2 (cambio junio 2026)
+- `/sync/watched/shows` ya no devuelve `seasons` por defecto
+- **Fix**: requiere `?page=1&limit=250&extended=progress` para obtener el array `seasons` con episodios vistos
+- Sin estos parámetros, la respuesta solo incluye `plays`, `last_watched_at`, `last_updated_at` y `show`
+
+#### Stremio schema
+- El campo del número de episodio debe llamarse `number` (no `episode`) en el objeto video
+- `idPrefixes: ["tt"]` ya estaba en el manifiesto
+
+#### Convivencia con AIOMetadata
+- Stremio combina metadata de múltiples addons que declaren `idPrefixes: ["tt"]`
+- AIOMetadata aporta metadata en español y selector de temporadas
+- trakt-catalog aporta los checkmarks por episodio
+- Cinemeta debe estar desactivado para que no opaque a los demás
+- **No requiere reinstalar el addon** — Stremio detecta el recurso `meta` automáticamente
+
+### Archivos modificados
+
+| Archivo | Cambio |
+|---------|--------|
+| `.build/trakt-catalog/src/routes/meta.js` | **Nuevo** — meta handler con TMDB episodes + Trakt watched status |
+| `.build/trakt-catalog/src/routes/index.js` | Agregado `metaRoutes` |
+| `.build/trakt-catalog/src/routes/manifest.js` | Agregado `"meta"` a resources |
+| `.build/trakt-catalog/src/api/trakt.js` | Agregadas `getWatchedEpisodesForShow()`, `lookupTmdbByImdb()`; early return para series en `handleTraktHistory()`; endpoint `/sync/watched/shows` con `page=1&limit=250&extended=progress` |
+| `.build/trakt-catalog/Dockerfile` | COPY meta.js |
+| `compose/catalog.yml` | Sin cambios |
+
+### Cómo funciona
+
+1. Stremio solicita `/meta/series/{imdbId}.json` al addon
+2. Meta handler obtiene TMDB ID desde IMDB (via `/search/imdb/`)
+3. Descarga metadata de la serie + episodios desde TMDB (con caché Redis)
+4. Consulta `/sync/watched/shows?page=1&limit=250&extended=progress` en Trakt
+5. Busca la serie por IMDB ID en la respuesta, extrae seasons → episodes con `plays > 0`
+6. Construye array `videos` con ✔️ como prefijo en el `title` de cada episodio visto
+7. Poster via RPDB, logo via Fanart.tv
+
+### Resultado final
+- 186 episodios devueltos para The Office (US)
+- 6 episodios marcados con ✔️
+- Temporadas y metadata en español (vía AIOMetadata)
+- Checkmarks visibles en el detalle de la serie en Stremio
+
+---
+
+---
+
+## 2026-07-13 — Sesión 8: AIOStreams desplegado + Comet supercharged
+
+### Logros
+
+#### AIOStreams self-hosted
+- Desplegado en puerto `:3338` — imagen `ghcr.io/viren070/aiostreams:latest`
+- Configurado con Real-Debrid + SECRET_KEY + BASE_URL
+- Mismos streams que el AIOStreams público, pero corriendo en el server propio
+- Agregado a Caddy (`/aiostreams/*`), portproxy (`:3338`), firewall, homepage y Uptime Kuma
+
+#### Comet supercharged
+- **PostgreSQL persistente** — migrado de SQLite efímero a `comet-db` (PostgreSQL 17)
+- **Background Scraper** activo — precachea 50 películas + 25 series por hora
+- **DMM Ingester optimizado** — `INTERVAL=86400`, `WORKERS=4`, `BATCH_SIZE=100`
+- **HTTP Cache** habilitado (streams TTL: 1h)
+- **CometNet** probado pero deshabilitado (requiere accesibilidad de red pública, incompatible con WSL2)
+- **Fix workers**: `FASTAPI_WORKERS=1` para evitar race condition de PostgreSQL con múltiples workers
+
+### Issues resueltos
+- Comet crasheaba con `AssertionError: Connection is already acquired` → solución: `FASTAPI_WORKERS=1` + `DATABASE_POOL_MIN/MAX_SIZE`
+- CometNet crasheaba en WSL2 porque el P2P listener requiere reachabilidad pública → deshabilitado
+- AIOStreams no arrancaba por `SECRET_KEY` inválida (no era hex de 64 chars) y falta de `BASE_URL` → corregido
+
+### Archivos modificados
+| Archivo | Cambio |
+|---------|--------|
+| `compose/media.yml` | Comet supercharged + AIOStreams + comet-db |
+| `.env` / `compose/.env` | `COMET_DB_PASSWORD`, `AIOSTREAMS_SECRET_KEY` |
+| `.env.example` | Nuevas variables documentadas |
+| `configs/caddy/Caddyfile` | Ruta `/aiostreams/*` |
+| `scripts/auto-portproxy.ps1` | Puerto `3338` |
+| `scripts/firewall-rules.bat` | Puerto `3338` |
+| `configs/homepage/services.yaml` | AIOStreams |
+| `docs/06-Progreso.md` | Esta entrada |
+
+### Próximos pasos
+1. 🔲 Investigar **RD cache check** alternativo para MediaFusion (instantAvailability deshabilitado por RD)
+2. 🔲 **Tailscale** para acceso remoto sin dominio
+3. 🔲 Dominio + **Cloudflare Tunnel**
+4. 🔲 **Backups automáticos** programados
+5. 🔲 Eliminar AIOStreams público de Stremio (usar el self-hosted)
 
 ---
 
@@ -201,7 +384,9 @@ netsh interface portproxy add v4tov4 listenaddress=192.168.100.13 listenport=XXX
 | MediaFusion Config (original) | `http://192.168.100.13:3337/configure` | 3337 |
 | MediaFusion Stream API | `http://192.168.100.13:3337/stream/series/{id}:{season}:{episode}` | 3337 |
 | Comet | `http://192.168.100.13:3336/` | 3336 |
+| **AIOStreams** | **`http://192.168.100.13:3338/`** | **3338** |
 | trakt-sync | `http://192.168.100.13:3333/` | 3333 |
 | trakt-catalog | `http://192.168.100.13:3335/` | 3335 |
+| AIOMetadata Config | `http://192.168.100.13:3232/configure` | 3232 |
 | Homepage | `http://localhost:3000/` | 3000 |
 | Portainer | `http://localhost:9000/` | 9000 |

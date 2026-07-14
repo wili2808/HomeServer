@@ -7,6 +7,7 @@
 include:
   - infrastructure.yml
   - media.yml
+  - metadata.yml
   - monitoring.yml
   - development.yml
   - trakt-sync.yml
@@ -15,10 +16,9 @@ include:
 volumes:
   portainer_data:
   caddy_data:
-    external: true
     name: homeserver_caddy_data
 
 networks:
   default:
     name: homeserver
-    driver: bridge
+    external: true

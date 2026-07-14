@@ -12,11 +12,12 @@
 
 | Servicio         | Función                                      | Puerto |
 |------------------|----------------------------------------------|--------|
-| **MyTrakt**      | Sincronización de contenido con Trakt.tv     | 8080   |
+
 | **AIOStreams**   | Streaming unificado de fuentes multimedia    | -      |
 | **Torrentio**    | Addon de torrent streaming para Stremio      | -      |
-| **Comet**        | Fuente de streaming con soporte debrid       | -      |
-| **MediaFusion**  | Fusión de fuentes multimedia                 | -      |
+| **Comet**        | Fuente de streaming con soporte debrid       | 3336   |
+| **MediaFusion**  | Fusión de fuentes multimedia                 | 3337   |
+| **AIOMetadata**  | Metadata multi-fuente con soporte español    | 3232   |
 
 ## Monitoreo
 

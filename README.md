@@ -26,7 +26,8 @@ Este proyecto debe poder migrarse a otra PC, Mini PC, Raspberry Pi, VPS o servid
 |-----------------|---------------------------------------------------|--------|
 | Infraestructura | Portainer, Caddy, Cloudflare Tunnel               | ✅ |
 | Multimedia      | Comet, trakt-sync, trakt-catalog (custom build)   | ✅ |
-|                 | MediaFusion, MyTrakt                              | ❌ Bloqueado |
+|                 | MediaFusion, AIOMetadata                          | ✅ |
+
 | Dashboard       | Homepage                                          | ✅ |
 | Monitorización  | Watchtower, Uptime Kuma                           | ✅ |
 
@@ -50,8 +51,7 @@ Docker Engine
 │   ├── Comet           (:3336 — agregador torrents + debrid) ✅
 │   ├── trakt-sync      (:3333 — marca visto en Trakt) ✅
 │   ├── trakt-catalog   (:3335 — catálogos Trakt) ✅
-│   ├── MediaFusion     ❌ bloqueado (bug migración Rust)
-│   └── MyTrakt         ❌ imagen no disponible
+│   └── MediaFusion     ❌ bloqueado (bug migración Rust)
 │
 ├── Dashboard
 │   └── Homepage        (:3000 — lanzador de servicios)
@@ -70,7 +70,7 @@ HomeServer/
 ├── compose/                    # Stacks de servicios (Docker Compose)
 │   ├── docker-compose.yml      ← Orquestador principal
 │   ├── infrastructure.yml      # Portainer, Caddy, Cloudflare
-│   ├── media.yml               # MyTrakt, AIOStreams, Torrentio...
+│   ├── media.yml               # Comet, MediaFusion, AIOMetadata...
 │   ├── monitoring.yml          # Watchtower, Uptime Kuma
 │   └── development.yml         # Homepage, herramientas dev
 ├── configs/                    # Configuraciones montadas en contenedores
@@ -135,7 +135,7 @@ make restore   # restaurar datos
 |------|---------|-----------|
 | 1 | Infraestructura | WSL, Ubuntu, Docker Engine, Git |
 | 2 | Administración | Portainer, redes Docker, Homepage |
-| 3 | Multimedia | MyTrakt, AIOStreams, Comet, MediaFusion, Torrentio, SubMaker |
+| 3 | Multimedia | Comet, MediaFusion, AIOMetadata |
 | 4 | Integraciones | Trakt, Real-Debrid, Cloudflare Tunnel |
 | 5 | Automatización | Watchtower, Uptime Kuma, Backups |
 | 6 | Desarrollo propio | Dashboard React, API, addon Stremio |

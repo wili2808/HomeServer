@@ -1,0 +1,53 @@
+# ============================================================================
+# AIOMetadata - Addon de metadata multi-fuente para Stremio
+# ============================================================================
+# Agrega títulos, descripciones y artwork en español desde TMDB, TVDB,
+# Fanart.tv y más. Reemplaza/enriquece la metadata de Cinemeta.
+# https://github.com/cedya77/aiometadata
+
+services:
+  aiometadata-redis:
+    image: redis:7-alpine
+    container_name: aiometadata-redis
+    restart: unless-stopped
+    volumes:
+      - aiometadata-cache:/data
+    command: redis-server --appendonly yes --save 60 1
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  aiometadata:
+    image: ghcr.io/cedya77/aiometadata:latest
+    container_name: aiometadata
+    restart: unless-stopped
+    ports:
+      - "3232:3232"
+    environment:
+      PORT: 3232
+      HOST_NAME: http://192.168.100.13:3232
+      TMDB_API: ${TMDB_API_KEY}
+      FANART_API_KEY: ${FANART_API_KEY}
+      RPDB_API_KEY: ${RPDB_API_KEY}
+      MDBLIST_API_KEY: ${MDBLIST_API_KEY}
+      REDIS_URL: redis://aiometadata-redis:6379
+      META_TTL: 604800
+      CATALOG_TTL: 86400
+      LOG_LEVEL: info
+      DATABASE_URI: sqlite:///app/addon/data/db.sqlite
+    volumes:
+      - aiometadata-data:/app/addon/data
+    depends_on:
+      aiometadata-redis:
+        condition: service_healthy
+
+volumes:
+  aiometadata-cache:
+  aiometadata-data:
+
+networks:
+  default:
+    name: homeserver
+    external: true

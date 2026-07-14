@@ -27,3 +27,8 @@ services:
       - "3001:3001"
     volumes:
       - ../data/uptime-kuma:/app/data
+
+networks:
+  default:
+    name: homeserver
+    external: true

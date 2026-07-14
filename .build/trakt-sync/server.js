@@ -1239,7 +1239,28 @@ async function getUserConfigWithTokens(config) {
     // If using URL storage or no storage specified
     if (!userConfig.storage || userConfig.storage === 'url') {
       if (userConfig.access_token) {
-        console.log(`[CONFIG] Using URL storage token`);
+        // Check if token is expired
+        const now = Date.now();
+        const expiresAt = userConfig.expires_at;
+
+        if (expiresAt && now >= expiresAt) {
+          console.log(`[CONFIG] URL storage token has expired, attempting refresh...`);
+          try {
+            const refreshedTokens = await refreshTraktTokens(userConfig);
+            if (refreshedTokens && refreshedTokens.access_token) {
+              Object.assign(userConfig, refreshedTokens);
+              console.log(`[CONFIG] URL storage token refreshed successfully`);
+            }
+          } catch (refreshError) {
+            console.log(`[CONFIG] URL storage token refresh failed: ${refreshError.message}`);
+          }
+        } else if (expiresAt) {
+          const daysRemaining = Math.floor((expiresAt - now) / (24 * 60 * 60 * 1000));
+          console.log(`[CONFIG] Using URL storage token (${daysRemaining} days remaining)`);
+        } else {
+          console.log(`[CONFIG] Using URL storage token (no expiry info)`);
+        }
+
         return userConfig;
       } else {
         console.log(`[CONFIG] URL storage: No access token`);
@@ -2495,7 +2516,7 @@ app.get("/configured/:config/trakt-action", async (req, res) => {
       const userConfig = await getUserConfigWithTokens(config);
 
       if (userConfig && userConfig.access_token) {
-        const result = await makeTraktRequest(
+        let result = await makeTraktRequest(
           action,
           type,
           imdbId,
@@ -2505,6 +2526,30 @@ app.get("/configured/:config/trakt-action", async (req, res) => {
           season,
           episode
         );
+
+        // If 401, try to refresh token and retry once
+        if (!result.success && result.error && result.error.includes('401')) {
+          console.log(`[TRAKT-ACTION] 401 detected, attempting token refresh and retry...`);
+          try {
+            const refreshedTokens = await refreshTraktTokens(userConfig);
+            if (refreshedTokens && refreshedTokens.access_token) {
+              Object.assign(userConfig, refreshedTokens);
+              console.log(`[TRAKT-ACTION] Token refreshed, retrying request...`);
+              result = await makeTraktRequest(
+                action,
+                type,
+                imdbId,
+                decodeURIComponent(title),
+                userConfig,
+                rating,
+                season,
+                episode
+              );
+            }
+          } catch (refreshError) {
+            console.error(`[TRAKT-ACTION] Token refresh on 401 failed: ${refreshError.message}`);
+          }
+        }
 
         if (result.success) {
           console.log(`[TRAKT] ✅ ${result.message}`);
