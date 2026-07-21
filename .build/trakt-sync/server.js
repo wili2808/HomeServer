@@ -83,6 +83,10 @@ const REFRESH_FAILURE_TTL = 30 * 60 * 1000; // 30 minutes
 const traktWatchedCache = new Map();
 const TRAKT_WATCHED_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+// Cache for TMDB metadata (used by meta handler)
+const tmdbMetaCache = new Map();
+const TMDB_META_CACHE_TTL = 60 * 60 * 1000; // 1 hour
+
 // ============================================
 // Upstash Redis Helper Functions
 // ============================================
@@ -2458,8 +2462,113 @@ app.get("/:config/manifest.json", (req, res) => {
 });
 
 // ============================================
-// Meta Endpoint (Trakt watched checkmarks)
+// Meta Endpoint (Trakt watched checkmarks + TMDB español)
 // ============================================
+
+const TMDB_IMG = 'https://image.tmdb.org/t/p';
+
+async function fetchTmdbMeta(imdbId, type, language = 'es') {
+  const cacheKey = `tmdb_${imdbId}_${type}_${language}`;
+  const cached = tmdbMetaCache.get(cacheKey);
+  if (cached && (Date.now() - cached.timestamp) < TMDB_META_CACHE_TTL) {
+    return cached.data;
+  }
+
+  const tmdbKey = process.env.TMDB_API_KEY;
+  if (!tmdbKey) return null;
+
+  try {
+    // Get TMDB ID from IMDB ID
+    const findRes = await fetch(
+      `https://api.themoviedb.org/3/find/${imdbId}?external_source=imdb_id&api_key=${tmdbKey}`
+    );
+    if (!findRes.ok) return null;
+    const findData = await findRes.json();
+
+    if (type === 'series') {
+      const results = findData.tv_results;
+      if (!results || results.length === 0) return null;
+      const tmdbId = results[0].id;
+
+      const [detailRes] = await Promise.all([
+        fetch(`https://api.themoviedb.org/3/tv/${tmdbId}?language=${language}&api_key=${tmdbKey}`)
+      ]);
+      if (!detailRes.ok) return null;
+      const detail = await detailRes.json();
+
+      // Fetch all seasons
+      const seasonPromises = (detail.seasons || [])
+        .filter(s => s.season_number > 0)
+        .map(s =>
+          fetch(`https://api.themoviedb.org/3/tv/${tmdbId}/season/${s.season_number}?language=${language}&api_key=${tmdbKey}`)
+            .then(r => r.ok ? r.json() : null)
+        );
+      const seasonData = (await Promise.all(seasonPromises)).filter(Boolean);
+
+      const videos = [];
+      for (const season of seasonData) {
+        for (const ep of (season.episodes || [])) {
+          videos.push({
+            id: `${imdbId}:${season.season_number}:${ep.episode_number}`,
+            title: ep.name || `Episode ${ep.episode_number}`,
+            released: ep.air_date ? `${ep.air_date}T00:00:00.000Z` : undefined,
+            season: season.season_number,
+            episode: ep.episode_number,
+            thumbnail: ep.still_path ? `${TMDB_IMG}/w300${ep.still_path}` : undefined,
+            overview: ep.overview
+          });
+        }
+      }
+
+      const meta = {
+        id: imdbId,
+        type: 'series',
+        name: detail.name || results[0].name,
+        poster: detail.poster_path ? `${TMDB_IMG}/w500${detail.poster_path}` : undefined,
+        background: detail.backdrop_path ? `${TMDB_IMG}/original${detail.backdrop_path}` : undefined,
+        description: detail.overview,
+        releaseInfo: `${detail.first_air_date || ''}${detail.last_air_date && detail.last_air_date !== detail.first_air_date ? `-${detail.last_air_date}` : ''}`,
+        posterShape: 'poster',
+        imdbRating: detail.vote_average ? detail.vote_average.toFixed(1) : undefined,
+        genres: (detail.genres || []).map(g => g.name),
+        runtime: detail.episode_run_time?.[0] ? `${detail.episode_run_time[0]} min` : undefined,
+        videos
+      };
+      tmdbMetaCache.set(cacheKey, { data: meta, timestamp: Date.now() });
+      return meta;
+
+    } else {
+      const results = findData.movie_results;
+      if (!results || results.length === 0) return null;
+      const tmdbId = results[0].id;
+
+      const detailRes = await fetch(
+        `https://api.themoviedb.org/3/movie/${tmdbId}?language=${language}&api_key=${tmdbKey}`
+      );
+      if (!detailRes.ok) return null;
+      const detail = await detailRes.json();
+
+      const meta = {
+        id: imdbId,
+        type: 'movie',
+        name: detail.title || results[0].title,
+        poster: detail.poster_path ? `${TMDB_IMG}/w500${detail.poster_path}` : undefined,
+        background: detail.backdrop_path ? `${TMDB_IMG}/original${detail.backdrop_path}` : undefined,
+        description: detail.overview,
+        releaseInfo: detail.release_date,
+        posterShape: 'poster',
+        imdbRating: detail.vote_average ? detail.vote_average.toFixed(1) : undefined,
+        genres: (detail.genres || []).map(g => g.name),
+        runtime: detail.runtime ? `${detail.runtime} min` : undefined
+      };
+      tmdbMetaCache.set(cacheKey, { data: meta, timestamp: Date.now() });
+      return meta;
+    }
+  } catch (error) {
+    console.error(`[TMDB META] Error: ${error.message}`);
+    return null;
+  }
+}
 
 app.get("/configured/:config/meta/:type/:id.json", async (req, res) => {
   const { config, type, id } = req.params;
@@ -2469,34 +2578,24 @@ app.get("/configured/:config/meta/:type/:id.json", async (req, res) => {
 
   try {
     const userConfig = await getUserConfigWithTokens(config);
-
     if (!userConfig || !userConfig.access_token) {
-      console.log(`[META] No config/token, proxying Cinemeta directly`);
-      const fallback = await fetch(`https://v3-cinemeta.strem.io/meta/${type}/${id}.json`);
-      const data = await fallback.json();
-      return res.json(data);
-    }
-
-    const [watchedData, cinemetaRes] = await Promise.all([
-      fetchTraktWatchedData(userConfig.access_token, userConfig.clientId),
-      fetch(`https://v3-cinemeta.strem.io/meta/${type}/${id}.json`)
-    ]);
-
-    if (!cinemetaRes.ok) {
-      console.log(`[META] Cinemeta returned ${cinemetaRes.status} for ${id}`);
+      console.log(`[META] No config/token`);
       return res.json({ meta: null });
     }
 
-    const metaData = await cinemetaRes.json();
-    if (!metaData || !metaData.meta) {
-      return res.json(metaData || { meta: null });
+    // Fetch TMDB metadata in Spanish + Trakt watched data in parallel
+    const [metaData, watchedData] = await Promise.all([
+      fetchTmdbMeta(id, type, 'es'),
+      fetchTraktWatchedData(userConfig.access_token, userConfig.clientId)
+    ]);
+
+    if (!metaData) {
+      console.log(`[META] No TMDB data for ${id}`);
+      return res.json({ meta: null });
     }
 
-    if (type === 'series' && metaData.meta.videos) {
-      const watchedShow = watchedData.shows.find(s =>
-        s.show.ids.imdb === id
-      );
-
+    if (type === 'series' && metaData.videos) {
+      const watchedShow = watchedData.shows.find(s => s.show.ids.imdb === id);
       if (watchedShow && watchedShow.seasons) {
         const watchedEpisodes = new Set();
         for (const season of watchedShow.seasons) {
@@ -2506,10 +2605,9 @@ app.get("/configured/:config/meta/:type/:id.json", async (req, res) => {
             }
           }
         }
-
         if (watchedEpisodes.size > 0) {
           console.log(`[META] Marking ${watchedEpisodes.size} episodes as watched for ${id}`);
-          metaData.meta.videos = metaData.meta.videos.map(video => {
+          metaData.videos = metaData.videos.map(video => {
             if (video.season != null && video.episode != null && watchedEpisodes.has(`${video.season}:${video.episode}`)) {
               return { ...video, title: `✔️ ${video.title}` };
             }
@@ -2518,33 +2616,18 @@ app.get("/configured/:config/meta/:type/:id.json", async (req, res) => {
         }
       }
     } else if (type === 'movie') {
-      const watchedMovie = watchedData.movies.find(m =>
-        m.movie.ids.imdb === id
-      );
-
+      const watchedMovie = watchedData.movies.find(m => m.movie.ids.imdb === id);
       if (watchedMovie) {
         console.log(`[META] Marking movie ${id} as watched`);
-        metaData.meta.name = `✔️ ${metaData.meta.name}`;
-        if (metaData.meta.videos && metaData.meta.videos.length > 0) {
-          metaData.meta.videos = metaData.meta.videos.map(v => ({
-            ...v,
-            title: `✔️ ${v.title}`
-          }));
-        }
+        metaData.name = `✔️ ${metaData.name}`;
       }
     }
 
-    res.json(metaData);
+    res.json({ meta: metaData });
 
   } catch (error) {
     console.error(`[META] Error: ${error.message}`);
-    try {
-      const fallback = await fetch(`https://v3-cinemeta.strem.io/meta/${type}/${id}.json`);
-      const data = await fallback.json();
-      return res.json(data);
-    } catch {
-      return res.json({ meta: null });
-    }
+    res.json({ meta: null });
   }
 });
 
