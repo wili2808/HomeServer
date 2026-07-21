@@ -91,9 +91,12 @@ services:
     restart: unless-stopped
     ports:
       - "3338:3000"
+    volumes:
+      - aiostreams-data:/app/data
     environment:
       - REAL_DEBRID_API_KEY=${REAL_DEBRID_API_KEY}
       - SECRET_KEY=${AIOSTREAMS_SECRET_KEY}
+      - AIOSTREAMS_AUTH=admin:${AIOSTREAMS_SECRET_KEY}
       - BASE_URL=http://192.168.100.13:3338
 
   mediafusion-db:
@@ -174,6 +177,7 @@ volumes:
   comet-db-data:
     external: true
     name: homeserver_comet-db-data
+  aiostreams-data:
 
 networks:
   default:

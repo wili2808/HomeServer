@@ -595,7 +595,8 @@
         fetch('/env').then(response => response.json()).then(env => {
           document.getElementById('connectTraktButton').addEventListener('click', () => {
             const clientId = env.TRAKT_CLIENT_ID;
-            const redirectUri = `${window.location.origin}/callback`;
+            const port = window.location.port || '3335';
+            const redirectUri = `http://127.0.0.1:${port}/callback`;
             const traktAuthUrl = `https://trakt.tv/oauth/authorize?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}`;
             window.location.href = traktAuthUrl;
           });
@@ -766,8 +767,6 @@
         const traktUsername = document.getElementById('traktUsername') ? document.getElementById('traktUsername').textContent.replace('Connected as: ', '') : null;
         const markContentHistoryToggle = document.getElementById('markContentHistoryToggle').checked;
 
-        const watchedEmoji = markContentHistoryToggle ? document.querySelector('.additional-label label').textContent.match(/Adds ✔️ in front of their name/)[1] : null;
-
         const config = {
             traktLists: selectedListsData,
             tmdbApiKey: tmdbApiKey,
@@ -783,8 +782,8 @@
             },
             traktUsername: traktUsername,
             markContentHistory: markContentHistoryToggle,
-          watchedEmoji: markContentHistoryToggle ? watchedEmoji : null
-              };
+            watchedEmoji: markContentHistoryToggle ? selectedEmoji : null
+        };
 
               const encodedConfig = encodeToBase64(JSON.stringify(config));
               const url = `http://${window.location.host}/${encodedConfig}/manifest.json`;
@@ -828,7 +827,7 @@
           }
           if (lists.length === 0 && !append) {
             console.log('No lists found to render.');
-            container.innerHTML = ' < p > No lists found. < /p>';
+            container.innerHTML = '<p>No lists found.</p>';
             return;
           }
           lists.forEach(listItem => {
@@ -977,13 +976,15 @@
         setupInfiniteScroll(popularListsContainer, 'popular');
         setupInfiniteScroll(searchResultsContainer, 'search');
 
+        let selectedEmoji = '✔️';
+
         const additionalLabelContainer = document.createElement('div');
         additionalLabelContainer.className = 'additional-label';
         additionalLabelContainer.style.display = 'none';
         additionalLabelContainer.style.alignItems = 'center';
 
         const additionalLabel = document.createElement('label');
-        additionalLabel.textContent = 'Adds ✔️ in front of their name';
+        additionalLabel.textContent = `Adds ${selectedEmoji} in front of their name`;
 
         const emojiIcon = document.createElement('span');
         emojiIcon.innerHTML = '⚙️';
@@ -1037,7 +1038,8 @@
             });
 
             picker.addEventListener('emoji:select', (event) => {
-                additionalLabel.textContent = `Adds ✔️ in front of their name`;
+                selectedEmoji = event.emoji;
+                additionalLabel.textContent = `Adds ${selectedEmoji} in front of their name`;
                 emojiContainer.style.display = 'none';
             });
         });

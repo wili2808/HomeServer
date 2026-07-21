@@ -1512,41 +1512,38 @@
             <h2 class="auth-title">Connect to Trakt.tv</h2>
 
             <div class="auth-steps">
-                <div class="auth-step">Click "Open Trakt.tv" button below</div>
-                <div class="auth-step">Log in to your Trakt account (if not already)</div>
-                <div class="auth-step">Authorize the application</div>
-                <div class="auth-step">Copy the authorization code from the page</div>
-                <div class="auth-step">Paste the code below and submit</div>
+                <div class="auth-step"><strong>✅ Opción 1 (recomendada):</strong> Haz clic en "Authorize (auto)" — la página va a Trakt, autorizas, y vuelves automáticamente</div>
             </div>
-
             <div class="btn-group">
-                <button class="btn" onclick="openTraktAuth()">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                        <polyline points="15 3 21 3 21 9"/>
-                        <line x1="10" y1="14" x2="21" y2="3"/>
-                    </svg>
-                    Open Trakt.tv
+                <button class="btn" onclick="openTraktCallback()" style="background:#9F42C6;color:#fff">
+                    🚀 Authorize (auto)
                 </button>
                 <button class="btn btn-secondary" onclick="closeAuthPopup()">Cancel</button>
             </div>
 
-            <div class="form-group" style="margin-top: 20px;">
-                <label for="authCode">Authorization Code</label>
-                <input type="text" id="authCode" placeholder="Paste the authorization code here">
-            </div>
+            <details style="margin-top:20px;cursor:pointer;color:#888">
+                <summary style="font-size:13px">Opción 2: Manual (código OOB)</summary>
+                <div class="auth-steps" style="margin-top:10px">
+                    <div class="auth-step" style="color:#e74c3c;font-size:12px">⚠️ NO uses "Login with Google". Usa "Sign in with email".</div>
+                    <div class="auth-step">1. Click "Open Trakt.tv" (nueva ventana)</div>
+                    <div class="auth-step">2. Login con email magic link → Authorize</div>
+                    <div class="auth-step">3. Copia el código que Trakt te muestra</div>
+                    <div class="auth-step">4. Pégalo abajo y haz clic en Submit</div>
+                </div>
+                <div class="btn-group" style="margin-top:10px">
+                    <button class="btn btn-secondary" onclick="openTraktAuth()">Open Trakt.tv</button>
+                    <button class="btn btn-secondary" onclick="copyAuthUrl()">📋 Copy Auth URL</button>
+                </div>
+                <div class="form-group" style="margin-top:10px">
+                    <label for="authCode">Authorization Code</label>
+                    <input type="text" id="authCode" placeholder="Paste the authorization code here">
+                </div>
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="submitAuthCode()">Submit Code</button>
+                </div>
+            </details>
 
-            <div class="btn-group">
-                <button class="btn" onclick="submitAuthCode()">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M22 2L11 13"/>
-                        <path d="M22 2l-7 20-4-9-9-4 20-7z"/>
-                    </svg>
-                    Submit Code
-                </button>
-            </div>
-
-            <div id="popupAuthStatus" class="auth-status status">
+            <div id="popupAuthStatus" class="auth-status status" style="margin-top:10px">
                 Waiting for authorization...
             </div>
         </div>
@@ -1566,7 +1563,7 @@
         let markAsPlayedOnRate = false;
         let enableWatchlist = true;
         let enableRemoveFromWatchlist = true;
-        let keepSingleWatchedState = false;
+        let keepSingleWatchedState = true;
         let keepSingleStateDisplay = 'inline';
         let keepSingleStateEmoji = '🔄';
         let showCurrentRating = true;
@@ -1863,6 +1860,9 @@
 
             // Load saved data
             loadSavedData();
+
+            // Process OAuth callback tokens if present in URL hash
+            processCallbackTokens();
         }
 
         function updatePreviewAndSave() {
@@ -2478,11 +2478,80 @@
             authPopup.style.display = 'flex';
         }
 
+        // Open Trakt with callback — uses 127.0.0.1 so Trakt allows HTTP
+        function openTraktCallback() {
+            const clientId = clientIdInput.value.trim();
+            const clientSecret = clientSecretInput.value.trim();
+            if (!clientId || !clientSecret) {
+                alert('Please enter both Client ID and Client Secret first');
+                return;
+            }
+            saveData();
+            const port = window.location.port || '3333';
+            const callbackUrl = `http://127.0.0.1:${port}/oauth/callback`;
+            const stateData = btoa(JSON.stringify({ clientId, clientSecret, callbackUrl }));
+            const authUrl = `https://trakt.tv/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&state=${encodeURIComponent(stateData)}`;
+            window.location.href = authUrl;
+        }
+
+        // Process OAuth callback tokens from URL hash
+        function processCallbackTokens() {
+            const hash = window.location.hash;
+            if (!hash || !hash.includes('tokens=')) return;
+            try {
+                const params = new URLSearchParams(hash.substring(1));
+                const tokenBase64 = params.get('tokens');
+                const username = params.get('username') || 'TraktUser';
+                if (tokenBase64) {
+                    const tokens = JSON.parse(atob(tokenBase64));
+                    traktTokens = tokens;
+                    currentUsername = username;
+                    saveData();
+                    // Update UI
+                    const mainAuthStatus = document.getElementById('mainAuthStatus');
+                    if (mainAuthStatus) {
+                        mainAuthStatus.className = 'status status-success';
+                        mainAuthStatus.innerHTML = `<span class="upstash-indicator upstash-warning"></span> Connected as: <strong>${username}</strong> (URL storage - expires in 3 months)`;
+                    }
+                    document.getElementById('authStatus').style.display = 'block';
+                    updateAddonNamePreview();
+                    generateAddonUrl();
+                    // Clean URL hash
+                    history.replaceState(null, '', window.location.pathname + window.location.search);
+                    // Close popup if open
+                    const authPopup = document.getElementById('authPopup');
+                    if (authPopup) authPopup.style.display = 'none';
+                    alert(`Successfully connected to Trakt as ${username}!`);
+                }
+            } catch (e) {
+                console.error('Failed to process callback tokens:', e);
+            }
+        }
+
         function openTraktAuth() {
             const clientId = clientIdInput.value.trim();
             if (!clientId) return;
-            const authUrl = `${window.location.origin}/oauth/initiate?clientId=${encodeURIComponent(clientId)}`;
-            window.open(authUrl, '_blank', 'width=600,height=700');
+            // Open Trakt directly in a new tab (no popup dimensions to avoid blank page)
+            const authUrl = `https://trakt.tv/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=urn:ietf:wg:oauth:2.0:oob&state=${Date.now()}`;
+            window.open(authUrl, '_blank');
+        }
+
+        function copyAuthUrl() {
+            const clientId = clientIdInput.value.trim();
+            if (!clientId) return;
+            const authUrl = `https://trakt.tv/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=urn:ietf:wg:oauth:2.0:oob&state=${Date.now()}`;
+            navigator.clipboard.writeText(authUrl).then(() => {
+                alert('Authorization URL copied to clipboard. Open it in any browser tab, authorize, then paste the code below.');
+            }).catch(() => {
+                // Fallback
+                const textarea = document.createElement('textarea');
+                textarea.value = authUrl;
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+                alert('Authorization URL copied. Open it in any browser tab, authorize, then paste the code below.');
+            });
         }
 
         function closeAuthPopup() {
@@ -2727,7 +2796,7 @@
                 enableRemoveFromWatchlistCheckbox.checked = true;
                 showCurrentRatingCheckbox.checked = true;
                 enableRemoveRatingCheckbox.checked = true;
-                keepSingleWatchedStateCheckbox.checked = false;
+                keepSingleWatchedStateCheckbox.checked = true;
                 enableRatingsCheckbox.checked = true;
                 markAsPlayedOnRateCheckbox.checked = false;
 
@@ -2740,7 +2809,7 @@
                 previewRatingValue = 5;
                 showCurrentRating = true;
                 enableRemoveRating = true;
-                keepSingleWatchedState = false;
+                keepSingleWatchedState = true;
                 keepSingleStateDisplay = 'inline';
                 keepSingleStateEmoji = '🔄';
                 storageMethod = 'url';

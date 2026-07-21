@@ -1,7 +1,7 @@
 const express = require('express');
 const { pool } = require('../helpers/db');
 const log = require('../helpers/logger');
-const { fetchListItems, fetchWatchlistItems, fetchRecommendations, fetchTrendingItems, fetchPopularItems, handleTraktHistory, fetchUserHistory, getAccessTokenForUser } = require('../api/trakt');
+const { fetchListItems, fetchWatchlistItems, fetchRecommendations, fetchTrendingItems, fetchPopularItems, handleTraktHistory, fetchUserHistory, getAccessTokenForUser, refreshTraktToken, updateTokensInDb } = require('../api/trakt');
 const { getMetadataByTmdbId, getTvdbIdFromTmdb } = require('../api/tmdb');
 const { getFanartLogo } = require('../api/fanart');
 const { getRpdbPosterUrl } = require('../api/rpdb');
@@ -121,29 +121,53 @@ router.get("/:configParameters?/catalog/:type/:id/:extra?.json", async (req, res
             case 'watched_series':
                 log.debug(`Fetching watched history for ${type} and user: ${traktUsername}`);
                 try {
-                    const accessToken = await getAccessTokenForUser(traktUsername);
                     const mediaType = cleanId === 'watched_movies' ? 'movies' : 'shows';
-                    const historyItems = await fetchUserHistory(traktUsername, mediaType, accessToken, true);
-                    allItems = historyItems.map(item => {
-                        if (item.movie) return { movie: item.movie };
-                        if (item.show) return { show: item.show };
-                        return item;
-                    });
+                    const tokensResult = await pool.query(
+                        `SELECT access_token, refresh_token FROM trakt_tokens WHERE username = $1`,
+                        [traktUsername]
+                    );
+                    if (tokensResult.rows.length === 0) {
+                        throw new Error(`No tokens found for user ${traktUsername}`);
+                    }
+                    let { access_token, refresh_token } = tokensResult.rows[0];
+                    const fetchHistory = async (token) => {
+                        const items = await fetchUserHistory(traktUsername, mediaType, token, true);
+                        items.sort((a, b) => new Date(b.last_watched_at) - new Date(a.last_watched_at));
+                        return items.map(item => {
+                            if (item.movie) return { movie: item.movie };
+                            if (item.show) return { show: item.show };
+                            return item;
+                        });
+                    };
+                    try {
+                        allItems = await fetchHistory(access_token);
+                    } catch (fetchError) {
+                        if (fetchError.message === 'token_expired') {
+                            log.warn(`Token expired for user ${traktUsername}, refreshing...`);
+                            const newTokens = await refreshTraktToken(refresh_token);
+                            await updateTokensInDb(traktUsername, newTokens.access_token, newTokens.refresh_token);
+                            access_token = newTokens.access_token;
+                            refresh_token = newTokens.refresh_token;
+                            allItems = await fetchHistory(access_token);
+                        } else {
+                            throw fetchError;
+                        }
+                    }
                 } catch (error) {
                     if (error.message === 'token_expired') {
-                        log.warn(`Token expired for user ${traktUsername}, falling back to DB history`);
-                        const dbType = cleanId === 'watched_movies' ? 'movie' : 'show';
-                        const dbResult = await pool.query(
-                            `SELECT imdb_id, tmdb_id, title, type FROM trakt_history WHERE username = $1 AND type = $2 AND imdb_id IS NOT NULL`,
-                            [traktUsername, dbType]
-                        );
-                        allItems = dbResult.rows.map(row => {
-                            const item = { ids: { imdb: row.imdb_id, tmdb: row.tmdb_id }, title: row.title };
-                            return row.type === 'movie' ? { movie: item } : { show: item };
-                        });
+                        log.warn(`Token refresh failed for user ${traktUsername}, falling back to DB history`);
                     } else {
-                        throw error;
+                        log.warn(`Error fetching watched history for ${traktUsername}, falling back to DB: ${error.message}`);
                     }
+                    const dbType = cleanId === 'watched_movies' ? 'movie' : 'show';
+                    const dbResult = await pool.query(
+                        `SELECT imdb_id, tmdb_id, title, type FROM trakt_history WHERE username = $1 AND type = $2 AND imdb_id IS NOT NULL ORDER BY watched_at DESC`,
+                        [traktUsername, dbType]
+                    );
+                    allItems = dbResult.rows.map(row => {
+                        const item = { ids: { imdb: row.imdb_id, tmdb: row.tmdb_id }, title: row.title };
+                        return row.type === 'movie' ? { movie: item } : { show: item };
+                    });
                 }
                 break;
             default:

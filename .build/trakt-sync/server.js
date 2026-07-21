@@ -75,6 +75,10 @@ const UPSTASH_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 const userRatingCache = new Map();
 const USER_RATING_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 
+// Cache for token refresh failures (prevents hammering Trakt with dead refresh tokens)
+const refreshFailureCache = new Map();
+const REFRESH_FAILURE_TTL = 30 * 60 * 1000; // 30 minutes
+
 // ============================================
 // Upstash Redis Helper Functions
 // ============================================
@@ -763,6 +767,105 @@ async function formatRatingTitle(pattern, ratingStyle, rating, title, type, seas
 // OAuth Routes with Upstash Support (UPDATED with clientSecret)
 // ============================================
 
+// OAuth callback endpoint — Trakt redirects here after user authorizes
+app.get('/oauth/callback', async (req, res) => {
+  const { code, state } = req.query;
+
+  if (!code || !state) {
+    return res.status(400).send('Missing code or state');
+  }
+
+    try {
+        // Decode state to get clientId, clientSecret, and callbackUrl
+        let clientId, clientSecret, callbackUrl;
+        try {
+          const stateData = JSON.parse(Buffer.from(decodeURIComponent(state), 'base64').toString());
+          clientId = stateData.clientId;
+          clientSecret = stateData.clientSecret;
+          callbackUrl = stateData.callbackUrl;
+        } catch {
+          return res.status(400).send('Invalid state parameter');
+        }
+
+        if (!clientId || !clientSecret) {
+          return res.status(400).send('Missing client credentials in state');
+        }
+
+        // Use callbackUrl from state if available (must match exactly what was used in authorize redirect)
+        if (!callbackUrl) {
+          callbackUrl = `${SERVER_URL}/oauth/callback`;
+        }
+
+        console.log(`[OAUTH CALLBACK] Exchanging code for tokens...`);
+
+        // Exchange code for tokens
+        const tokenResponse = await fetch('https://api.trakt.tv/oauth/token', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+          },
+          body: JSON.stringify({
+            code,
+            client_id: clientId,
+            client_secret: clientSecret,
+            redirect_uri: callbackUrl,
+            grant_type: 'authorization_code'
+          })
+        });
+
+    if (!tokenResponse.ok) {
+      const errorText = await tokenResponse.text();
+      console.error('[OAUTH CALLBACK] Token exchange failed:', tokenResponse.status, errorText.substring(0, 500));
+      return res.send(`
+        <html><body style="font-family:sans-serif;padding:40px">
+          <h2>❌ Authorization failed</h2>
+          <p>Trakt returned: ${tokenResponse.status}</p>
+          <pre style="background:#f5f5f5;padding:10px;overflow:auto">${errorText.substring(0, 500)}</pre>
+          <p><a href="${SERVER_URL}/configure">Back to configuration</a></p>
+        </body></html>
+      `);
+    }
+
+    const tokens = await tokenResponse.json();
+
+    // Get user info
+    const userResponse = await fetch('https://api.trakt.tv/users/settings', {
+      headers: {
+        'Authorization': `Bearer ${tokens.access_token}`,
+        'trakt-api-version': '2',
+        'trakt-api-key': clientId,
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept': 'application/json'
+      }
+    });
+
+    let username = 'TraktUser';
+    if (userResponse.ok) {
+      const userData = await userResponse.json();
+      username = userData.user?.username || username;
+    }
+
+    tokens.username = username;
+    tokens.expires_at = Date.now() + (tokens.expires_in * 1000);
+
+    // Redirect back to config page with tokens in hash
+    const tokenBase64 = Buffer.from(JSON.stringify(tokens)).toString('base64');
+    res.redirect(`${SERVER_URL}/configure#tokens=${encodeURIComponent(tokenBase64)}&username=${encodeURIComponent(username)}`);
+
+  } catch (error) {
+    console.error('[OAUTH CALLBACK] Error:', error.message);
+    res.send(`
+      <html><body style="font-family:sans-serif;padding:40px">
+        <h2>❌ Error during authorization</h2>
+        <p>${error.message}</p>
+        <p><a href="${SERVER_URL}/configure">Back to configuration</a></p>
+      </body></html>
+    `);
+  }
+});
+
 app.get('/oauth/initiate', (req, res) => {
   const { clientId } = req.query;
 
@@ -1125,6 +1228,14 @@ async function refreshTraktTokens(userConfig) {
       throw new Error('URL storage: Cannot refresh without valid refresh token');
     }
 
+    // Check refresh failure cache to avoid hammering Trakt with already-used refresh tokens
+    const refreshCacheKey = `${storage || 'url'}_${refresh_token.substring(0, 20)}`;
+    const cachedFailure = refreshFailureCache.get(refreshCacheKey);
+    if (cachedFailure && (Date.now() - cachedFailure.timestamp) < REFRESH_FAILURE_TTL) {
+      console.log(`[TOKEN REFRESH] Skipping refresh — token previously failed (${Math.round((REFRESH_FAILURE_TTL - (Date.now() - cachedFailure.timestamp)) / 60000)}m cooldown remaining)`);
+      throw new Error(cachedFailure.reason || 'Token refresh previously failed, in cooldown');
+    }
+
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15000);
 
@@ -1207,15 +1318,17 @@ async function refreshTraktTokens(userConfig) {
   } catch (error) {
     console.error(`[TOKEN REFRESH] Error: ${error.message}`);
 
-    // For URL storage, mark refresh token as invalid so we don't try again
+    // Cache the failure to avoid hammering Trakt API with dead refresh tokens
+    const cacheKey = `${userConfig.storage || 'url'}_${(userConfig.refresh_token || '').substring(0, 20)}`;
+    refreshFailureCache.set(cacheKey, {
+      timestamp: Date.now(),
+      reason: error.message
+    });
+
+    // For URL storage, return null so caller knows refresh is impossible
     if ((!userConfig.storage || userConfig.storage === 'url') && userConfig.refresh_token) {
-      console.log('[TOKEN REFRESH] URL storage: Marking refresh token as invalid to prevent future attempts');
-      // Return a modified token object with invalid refresh token
-      return {
-        ...userConfig,
-        refresh_token: 'invalid',
-        error: 'refresh_failed'
-      };
+      console.log('[TOKEN REFRESH] URL storage: Token refresh permanently failed. User needs to reconfigure.');
+      return null;
     }
 
     throw error;
@@ -1405,13 +1518,8 @@ async function deleteOlderWatchedStates(imdbId, type, accessToken, clientId, tit
     let deletedCount = 0;
 
     if (type === 'movie') {
-      // For movies, we'll use a simpler approach due to API limitations
-      // We'll remove all existing history for this movie and re-add it fresh
-      // This ensures only one entry exists
-
       console.log(`[TRAKT CLEANUP] Removing all history for movie: ${title}`);
 
-      // First, remove from history
       const removeResponse = await fetch('https://api.trakt.tv/sync/history/remove', {
         method: 'POST',
         headers: {
@@ -1429,12 +1537,14 @@ async function deleteOlderWatchedStates(imdbId, type, accessToken, clientId, tit
       });
 
       if (removeResponse.ok) {
-        console.log(`[TRAKT CLEANUP] Removed existing history for movie`);
-        deletedCount = 1; // We assume at least one was removed
+        const body = await removeResponse.json().catch(() => ({}));
+        deletedCount = (body.deleted && body.deleted.movies) || 0;
+        console.log(`[TRAKT CLEANUP] Removed ${deletedCount} history entries for movie`);
+      } else {
+        console.log(`[TRAKT CLEANUP] Remove request failed: ${removeResponse.status}`);
       }
 
     } else if (type === 'series' && season && episode) {
-      // For episodes, use the same approach
       console.log(`[TRAKT CLEANUP] Removing all history for episode: ${title} S${season}E${episode}`);
 
       const removeResponse = await fetch('https://api.trakt.tv/sync/history/remove', {
@@ -1462,8 +1572,11 @@ async function deleteOlderWatchedStates(imdbId, type, accessToken, clientId, tit
       });
 
       if (removeResponse.ok) {
-        console.log(`[TRAKT CLEANUP] Removed existing history for episode`);
-        deletedCount = 1;
+        const body = await removeResponse.json().catch(() => ({}));
+        deletedCount = (body.deleted && body.deleted.episodes) || 0;
+        console.log(`[TRAKT CLEANUP] Removed ${deletedCount} history entries for episode`);
+      } else {
+        console.log(`[TRAKT CLEANUP] Remove request failed: ${removeResponse.status}`);
       }
     }
 
@@ -1471,7 +1584,7 @@ async function deleteOlderWatchedStates(imdbId, type, accessToken, clientId, tit
 
   } catch (error) {
     console.error(`[TRAKT CLEANUP] Error: ${error.message}`);
-    return 0; // Fail silently
+    return 0;
   }
 }
 
@@ -1504,8 +1617,8 @@ async function makeTraktRequest(action, type, imdbId, title, userConfig, rating 
 
     switch (action) {
       case 'mark_watched':
-        // Check if cleanup is enabled
-        const keepSingleState = userConfig.keepSingleWatchedState || false;
+        // Check if cleanup is enabled (default true to prevent duplicates)
+        const keepSingleState = userConfig.keepSingleWatchedState !== false;
 
         if (keepSingleState) {
           console.log(`[TRAKT] Keep single state enabled, cleaning up duplicates first`);
@@ -1531,7 +1644,7 @@ async function makeTraktRequest(action, type, imdbId, title, userConfig, rating 
             method: 'POST',
             headers: baseHeaders,
             body: JSON.stringify({
-              movies: [{ ids: { imdb: imdbId } }]
+              movies: [{ ids: { imdb: imdbId }, watched_at: new Date().toISOString() }]
             })
           });
 
@@ -1554,7 +1667,8 @@ async function makeTraktRequest(action, type, imdbId, title, userConfig, rating 
                 seasons: [{
                   number: parseInt(season),
                   episodes: [{
-                    number: parseInt(episode)
+                    number: parseInt(episode),
+                    watched_at: new Date().toISOString()
                   }]
                 }]
               }]
@@ -1656,7 +1770,7 @@ async function makeTraktRequest(action, type, imdbId, title, userConfig, rating 
 
       case 'rate_only':
         // Check if cleanup is enabled for when markAsPlayedOnRate is true
-        const keepSingleStateForRating = userConfig.keepSingleWatchedState || false;
+        const keepSingleStateForRating = userConfig.keepSingleWatchedState !== false;
         const markAsPlayedOnRate = userConfig.markAsPlayedOnRate || false;
 
         if (type === 'movie') {
@@ -2012,7 +2126,7 @@ async function createStreamObject(title, action, type, imdbId, rating = null, se
   const mediaEmoji = getMediaEmoji(type, title);
   const yearText = year ? `(${year})` : type === 'movie' ? '(Movie)' : '(Series)';
   const mediaType = type === 'movie' ? 'movie' : 'series';
-  const keepSingleState = decodedConfig?.keepSingleWatchedState || false;
+  const keepSingleState = decodedConfig?.keepSingleWatchedState !== false;
 
   if (action === 'mark_watched') {
     if (type === 'movie') {
@@ -2365,7 +2479,7 @@ app.get("/configured/:config/stream/:type/:id.json", async (req, res) => {
       enableSeasonWatched = true,
       enableWatchlist = true,
       enableRemoveFromWatchlist = true,
-      keepSingleWatchedState = false,
+      keepSingleWatchedState = true,
       keepSingleStateDisplay = 'inline',
       keepSingleStateEmoji = '🔄',
       showCurrentRating = true,
@@ -2545,6 +2659,8 @@ app.get("/configured/:config/trakt-action", async (req, res) => {
                 season,
                 episode
               );
+            } else {
+              console.error(`[TRAKT-ACTION] Token refresh returned no new access_token. Token may be permanently expired. Reconfigure the addon in Stremio.`);
             }
           } catch (refreshError) {
             console.error(`[TRAKT-ACTION] Token refresh on 401 failed: ${refreshError.message}`);
@@ -2558,7 +2674,11 @@ app.get("/configured/:config/trakt-action", async (req, res) => {
           const cacheKey = `${imdbId}_${type}_${season || ''}_${episode || ''}_${userConfig.access_token.substring(0, 10)}`;
           userRatingCache.delete(cacheKey);
         } else {
-          console.error(`[TRAKT] ❌ ${result.error}`);
+          console.error(`[TRAKT] ❌ Action failed: ${result.error}`);
+          // If it's an auth error after refresh attempt, give clear guidance
+          if (result.error && result.error.includes('401')) {
+            console.error(`[TRAKT] ❌❌❌ Token is expired and cannot be refreshed. Go to Stremio → Addons → Trakt Sync & Rate → Configure → Reconnect with Trakt to fix this.`);
+          }
         }
       } else {
         console.error(`[TRAKT-ACTION] Invalid config or missing access token`);

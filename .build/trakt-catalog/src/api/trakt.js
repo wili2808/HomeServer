@@ -9,7 +9,7 @@ const TRAKT_BASE_URL = 'https://api.trakt.tv';
 const TRAKT_API_VERSION = '2';
 const TRAKT_API_KEY = process.env.TRAKT_CLIENT_ID;
 const TRAKT_CLIENT_SECRET = process.env.TRAKT_CLIENT_SECRET;
-const TRAKT_REDIRECT_URI = `${process.env.BASE_URL}/callback`;
+const TRAKT_REDIRECT_URI = process.env.TRAKT_OAUTH_REDIRECT_URI || `http://127.0.0.1:3335/callback`;
 
 const makeGetRequest = (url, accessToken = null, noCache = false) => {
     const headers = {
@@ -593,4 +593,4 @@ const fetchAndStoreGenres = async () => {
     }
 };
 
-module.exports = { makeGetRequest, makePostRequest, fetchUserHistory, fetchUserProfile, exchangeCodeForToken, handleTraktHistory, markContentAsWatched, lookupTraktId, saveUserWatchedHistory, fetchTrendingLists, fetchPopularLists, searchLists, fetchListById, fetchListItems, fetchTrendingItems, fetchPopularItems, fetchWatchlistItems, fetchRecommendations, fetchAndStoreGenres, getAccessTokenForUser };
+module.exports = { makeGetRequest, makePostRequest, fetchUserHistory, fetchUserProfile, exchangeCodeForToken, handleTraktHistory, markContentAsWatched, lookupTraktId, refreshTraktToken, updateTokensInDb, saveUserWatchedHistory, fetchTrendingLists, fetchPopularLists, searchLists, fetchListById, fetchListItems, fetchTrendingItems, fetchPopularItems, fetchWatchlistItems, fetchRecommendations, fetchAndStoreGenres, getAccessTokenForUser };

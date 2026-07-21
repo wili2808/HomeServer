@@ -1,6 +1,10 @@
 # auto-portproxy.ps1 — Reenvía puertos de Windows a WSL2 automáticamente
 # Ejecutar como ADMINISTRADOR cada vez que se reinicie WSL.
 # Uso: PowerShell -ExecutionPolicy Bypass -File .\scripts\auto-portproxy.ps1
+#
+# NOTA: connectaddress=127.0.0.1 porque portproxy directo al IP de WSL2
+# falla con "Connection reset by peer". Al usar 127.0.0.1 pasa por wslhost.exe
+# que sí reenvía correctamente (bug conocido de WSL2 + portproxy).
 
 $ports = @(
     @{Port=3333; Service="trakt-sync"},
@@ -26,7 +30,6 @@ $lanIP = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
     $_.PrefixOrigin -eq "Dhcp"
 } | Select-Object -First 1 -ExpandProperty IPAddress)
 if (-not $lanIP) {
-    # Fallback: primera IP 192.168.x.x
     $lanIP = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
         $_.IPAddress -like "192.168.*"
     } | Select-Object -First 1 -ExpandProperty IPAddress)
@@ -36,27 +39,16 @@ if (-not $lanIP) {
     exit 1
 }
 
-# Obtener IP de WSL2
-$wslIP = (wsl -- sh -c "hostname -I 2>/dev/null | awk '{print \$1}'") 2>$null
-if (-not $wslIP) {
-    $wslIP = (wsl -- ip addr show eth0 | Select-String "inet\s+(\d+\.\d+\.\d+\.\d+)" | ForEach-Object { $_.Matches.Groups[1].Value }) 2>$null
-}
-if (-not $wslIP) {
-    Write-Error "No se pudo obtener la IP de WSL2. ¿WSL está corriendo?"
-    exit 1
-}
-
-Write-Host "WSL2 IP: $wslIP" -ForegroundColor Green
 Write-Host "LAN IP: $lanIP  (detectada automáticamente)" -ForegroundColor Green
 
 # Limpiar reglas anteriores
 Write-Host "`nLimpiando reglas anteriores..."
 netsh interface portproxy reset
 
-# Crear nuevas reglas
+# Crear nuevas reglas (connectaddress=127.0.0.1 para usar wslhost.exe)
 Write-Host "Creando reglas..."
 foreach ($p in $ports) {
-    netsh interface portproxy add v4tov4 listenaddress=$lanIP listenport=$($p.Port) connectaddress=$wslIP connectport=$($p.Port)
+    netsh interface portproxy add v4tov4 listenaddress=$lanIP listenport=$($p.Port) connectaddress=127.0.0.1 connectport=$($p.Port)
     Write-Host "  -> :$($p.Port) a $($p.Service)" -ForegroundColor Green
 }
 
