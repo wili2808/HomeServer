@@ -79,6 +79,10 @@ const USER_RATING_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 const refreshFailureCache = new Map();
 const REFRESH_FAILURE_TTL = 30 * 60 * 1000; // 30 minutes
 
+// Cache for Trakt watched data (used by meta handler)
+const traktWatchedCache = new Map();
+const TRAKT_WATCHED_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
 // ============================================
 // Upstash Redis Helper Functions
 // ============================================
@@ -1508,6 +1512,56 @@ async function getUserConfigWithTokens(config) {
 }
 
 // ============================================
+// Fetch Trakt Watched Data (for meta handler)
+// ============================================
+
+async function fetchTraktWatchedData(accessToken, clientId) {
+  const cacheKey = `watched_${accessToken.substring(0, 10)}`;
+  const cached = traktWatchedCache.get(cacheKey);
+  if (cached && (Date.now() - cached.timestamp) < TRAKT_WATCHED_CACHE_TTL) {
+    console.log(`[TRAKT WATCHED] Using cache (${Math.round((Date.now() - cached.timestamp) / 1000)}s old)`);
+    return cached.data;
+  }
+
+  try {
+    console.log(`[TRAKT WATCHED] Fetching watched shows and movies from Trakt...`);
+    const [showsRes, moviesRes] = await Promise.all([
+      fetch('https://api.trakt.tv/users/me/watched/shows', {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'trakt-api-version': '2',
+          'trakt-api-key': clientId,
+          'Content-Type': 'application/json'
+        }
+      }),
+      fetch('https://api.trakt.tv/users/me/watched/movies', {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'trakt-api-version': '2',
+          'trakt-api-key': clientId,
+          'Content-Type': 'application/json'
+        }
+      })
+    ]);
+
+    if (!showsRes.ok || !moviesRes.ok) {
+      throw new Error(`Trakt API error: shows=${showsRes.status} movies=${moviesRes.status}`);
+    }
+
+    const [shows, movies] = await Promise.all([showsRes.json(), moviesRes.json()]);
+    const data = { shows, movies };
+    traktWatchedCache.set(cacheKey, { data, timestamp: Date.now() });
+    console.log(`[TRAKT WATCHED] Cached ${shows.length} shows, ${movies.length} movies`);
+    return data;
+  } catch (error) {
+    console.error(`[TRAKT WATCHED] Error: ${error.message}`);
+    // Return stale cache if available
+    if (cached) return cached.data;
+    return { shows: [], movies: [] };
+  }
+}
+
+// ============================================
 // Delete Older Watched States Function (UPDATED with anti-block headers)
 // ============================================
 
@@ -2300,7 +2354,7 @@ app.get("/manifest.json", (req, res) => {
     version: "2.4.0",
     name: "Trakt Sync & Rate",
     description: "Sync watched states, rate content, and manage watchlist on Trakt.tv - configure your instance with Upstash Redis for persistent connection",
-    resources: ["stream"],
+    resources: ["stream", "meta"],
     types: ["movie", "series"],
     catalogs: [],
     idPrefixes: ["tt"],
@@ -2352,7 +2406,7 @@ app.get("/configured/:config/manifest.json", (req, res) => {
       version: "2.4.0",
       name: addonName,
       description: `Sync watched states, rate content, and manage watchlist on Trakt.tv${username ? ` - ${username}'s instance` : ''} with Upstash Redis persistent storage`,
-      resources: ["stream"],
+      resources: ["stream", "meta"],
       types: ["movie", "series"],
       catalogs: [],
       idPrefixes: ["tt"],
@@ -2381,7 +2435,7 @@ app.get("/configured/:config/manifest.json", (req, res) => {
       version: "2.4.0",
       name: "Trakt Sync & Rate",
       description: "Sync watched states, rate content, and manage watchlist on Trakt.tv",
-      resources: ["stream"],
+      resources: ["stream", "meta"],
       types: ["movie", "series"],
       catalogs: [],
       idPrefixes: ["tt"],
@@ -2401,6 +2455,97 @@ app.get("/configured/:config/manifest.json", (req, res) => {
 app.get("/:config/manifest.json", (req, res) => {
   const { config } = req.params;
   res.redirect(`/configured/${config}/manifest.json`);
+});
+
+// ============================================
+// Meta Endpoint (Trakt watched checkmarks)
+// ============================================
+
+app.get("/configured/:config/meta/:type/:id.json", async (req, res) => {
+  const { config, type, id } = req.params;
+  res.setHeader('Content-Type', 'application/json');
+
+  console.log(`[META] Requested for ${type} ID: ${id}`);
+
+  try {
+    const userConfig = await getUserConfigWithTokens(config);
+
+    if (!userConfig || !userConfig.access_token) {
+      console.log(`[META] No config/token, proxying Cinemeta directly`);
+      const fallback = await fetch(`https://v3-cinemeta.strem.io/meta/${type}/${id}.json`);
+      const data = await fallback.json();
+      return res.json(data);
+    }
+
+    const [watchedData, cinemetaRes] = await Promise.all([
+      fetchTraktWatchedData(userConfig.access_token, userConfig.clientId),
+      fetch(`https://v3-cinemeta.strem.io/meta/${type}/${id}.json`)
+    ]);
+
+    if (!cinemetaRes.ok) {
+      console.log(`[META] Cinemeta returned ${cinemetaRes.status} for ${id}`);
+      return res.json({ meta: null });
+    }
+
+    const metaData = await cinemetaRes.json();
+    if (!metaData || !metaData.meta) {
+      return res.json(metaData || { meta: null });
+    }
+
+    if (type === 'series' && metaData.meta.videos) {
+      const watchedShow = watchedData.shows.find(s =>
+        s.show.ids.imdb === id
+      );
+
+      if (watchedShow && watchedShow.seasons) {
+        const watchedEpisodes = new Set();
+        for (const season of watchedShow.seasons) {
+          if (season.episodes) {
+            for (const ep of season.episodes) {
+              watchedEpisodes.add(`${season.season}:${ep.number}`);
+            }
+          }
+        }
+
+        if (watchedEpisodes.size > 0) {
+          console.log(`[META] Marking ${watchedEpisodes.size} episodes as watched for ${id}`);
+          metaData.meta.videos = metaData.meta.videos.map(video => {
+            if (video.season != null && video.episode != null && watchedEpisodes.has(`${video.season}:${video.episode}`)) {
+              return { ...video, title: `✔️ ${video.title}` };
+            }
+            return video;
+          });
+        }
+      }
+    } else if (type === 'movie') {
+      const watchedMovie = watchedData.movies.find(m =>
+        m.movie.ids.imdb === id
+      );
+
+      if (watchedMovie) {
+        console.log(`[META] Marking movie ${id} as watched`);
+        metaData.meta.name = `✔️ ${metaData.meta.name}`;
+        if (metaData.meta.videos && metaData.meta.videos.length > 0) {
+          metaData.meta.videos = metaData.meta.videos.map(v => ({
+            ...v,
+            title: `✔️ ${v.title}`
+          }));
+        }
+      }
+    }
+
+    res.json(metaData);
+
+  } catch (error) {
+    console.error(`[META] Error: ${error.message}`);
+    try {
+      const fallback = await fetch(`https://v3-cinemeta.strem.io/meta/${type}/${id}.json`);
+      const data = await fallback.json();
+      return res.json(data);
+    } catch {
+      return res.json({ meta: null });
+    }
+  }
 });
 
 // ============================================
