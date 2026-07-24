@@ -4,16 +4,26 @@ const { Pool } = pg;
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
-export const postgresPool = new Pool({
-  connectionString: DATABASE_URL || 'postgres://unified:changeme@localhost:5432/unified',
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000
-});
+const dummyPool = {
+  query: async () => { throw new Error('No database configured'); },
+  connect: async () => { throw new Error('No database configured'); },
+  on: () => {}
+};
 
-postgresPool.on('error', (err) => {
-  console.error('[DB] Unexpected error on idle client:', err.message);
-});
+export const postgresPool = DATABASE_URL
+  ? new Pool({
+      connectionString: DATABASE_URL,
+      max: 20,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 5000
+    })
+  : dummyPool;
+
+if (DATABASE_URL) {
+  postgresPool.on('error', (err) => {
+    console.error('[DB] Unexpected error on idle client:', err.message);
+  });
+}
 
 export async function initializeDatabase() {
   if (!DATABASE_URL) {

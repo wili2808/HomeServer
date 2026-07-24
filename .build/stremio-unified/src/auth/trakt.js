@@ -9,7 +9,8 @@ const TRAKT_CLIENT_ID = process.env.TRAKT_CLIENT_ID;
 const TRAKT_CLIENT_SECRET = process.env.TRAKT_CLIENT_SECRET;
 const SERVER_URL = process.env.SERVER_URL || `http://localhost:${parseInt(process.env.PORT || '3334', 10)}`;
 const CALLBACK_URL = `${SERVER_URL}/auth/trakt/callback`;
-const REDIRECT_URI = process.env.TRAKT_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob';
+const REDIRECT_URI = process.env.TRAKT_REDIRECT_URI || CALLBACK_URL;
+const HAS_DB = !!process.env.DATABASE_URL;
 
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -63,18 +64,26 @@ export async function refreshTokenInDb(refreshToken, clientId, clientSecret) {
 
   const expiresAt = Date.now() + (data.expires_in * 1000);
 
-  await postgresPool.query(
-    `INSERT INTO trakt_tokens (user_id, access_token, refresh_token, expires_at, updated_at)
-     VALUES ($1, $2, $3, $4, NOW())
-     ON CONFLICT (user_id) DO UPDATE SET
-       access_token = $2, refresh_token = $3, expires_at = $4, updated_at = NOW()`,
-    [username, data.access_token, data.refresh_token, expiresAt]
-  );
+  if (HAS_DB) {
+    try {
+      await postgresPool.query(
+        `INSERT INTO trakt_tokens (user_id, access_token, refresh_token, expires_at, updated_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         ON CONFLICT (user_id) DO UPDATE SET
+           access_token = $2, refresh_token = $3, expires_at = $4, updated_at = NOW()`,
+        [username, data.access_token, data.refresh_token, expiresAt]
+      );
+    } catch (err) {
+      console.error('[DB] Failed to store tokens:', err.message);
+    }
+  }
 
   return { ...data, username, expires_at: expiresAt };
 }
 
 export async function getValidTokens(configId) {
+  if (!HAS_DB) return null;
+
   const row = await getCached(
     `tokens:${configId}`,
     60,
@@ -136,13 +145,19 @@ router.get('/callback', async (req, res) => {
     const configId = generateConfigId();
     const expiresAt = Date.now() + (data.expires_in * 1000);
 
-    await postgresPool.query(
-      `INSERT INTO trakt_tokens (config_id, user_id, access_token, refresh_token, expires_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, NOW())
-       ON CONFLICT (user_id) DO UPDATE SET
-         config_id = $1, access_token = $3, refresh_token = $4, expires_at = $5, updated_at = NOW()`,
-      [configId, username, data.access_token, data.refresh_token, expiresAt]
-    );
+    if (HAS_DB) {
+      try {
+        await postgresPool.query(
+          `INSERT INTO trakt_tokens (config_id, user_id, access_token, refresh_token, expires_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, NOW())
+           ON CONFLICT (user_id) DO UPDATE SET
+             config_id = $1, access_token = $3, refresh_token = $4, expires_at = $5, updated_at = NOW()`,
+          [configId, username, data.access_token, data.refresh_token, expiresAt]
+        );
+      } catch (err) {
+        console.error('[DB] Failed to store tokens:', err.message);
+      }
+    }
 
     const tokenBase64 = Buffer.from(JSON.stringify({
       ...data,
@@ -177,12 +192,27 @@ router.post('/refresh', async (req, res) => {
 });
 
 router.get('/status', async (req, res) => {
-  const { configId } = req.query;
-  if (!configId) return res.json({ authenticated: false });
+  const { configId, access_token } = req.query;
+  if (!configId && !access_token) return res.json({ authenticated: false });
 
   try {
-    const tokens = await getValidTokens(configId);
-    res.json({ authenticated: !!tokens, hasTokens: !!tokens });
+    if (configId && HAS_DB) {
+      const tokens = await getValidTokens(configId);
+      return res.json({ authenticated: !!tokens, hasTokens: !!tokens, storage: 'db' });
+    }
+
+    // URL storage mode: verify access_token by fetching user profile
+    if (access_token) {
+      try {
+        const userData = await getUserProfile(access_token, TRAKT_CLIENT_ID);
+        const username = userData.user?.username || null;
+        return res.json({ authenticated: true, username, storage: 'url' });
+      } catch {
+        return res.json({ authenticated: false, storage: 'url', error: 'Token invalid or expired' });
+      }
+    }
+
+    res.json({ authenticated: false, storage: 'none' });
   } catch {
     res.json({ authenticated: false });
   }
@@ -241,14 +271,18 @@ router.post('/exchange', async (req, res) => {
     const configId = generateConfigId();
     const expiresAt = Date.now() + (data.expires_in * 1000);
 
-    if (process.env.DATABASE_URL) {
-      await postgresPool.query(
-        `INSERT INTO trakt_tokens (config_id, user_id, access_token, refresh_token, expires_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, NOW())
-         ON CONFLICT (user_id) DO UPDATE SET
-           config_id = $1, access_token = $3, refresh_token = $4, expires_at = $5, updated_at = NOW()`,
-        [configId, username, data.access_token, data.refresh_token, expiresAt]
-      );
+    if (HAS_DB) {
+      try {
+        await postgresPool.query(
+          `INSERT INTO trakt_tokens (config_id, user_id, access_token, refresh_token, expires_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, NOW())
+           ON CONFLICT (user_id) DO UPDATE SET
+             config_id = $1, access_token = $3, refresh_token = $4, expires_at = $5, updated_at = NOW()`,
+          [configId, username, data.access_token, data.refresh_token, expiresAt]
+        );
+      } catch (err) {
+        console.error('[DB] Failed to store tokens:', err.message);
+      }
     }
 
     res.json({
@@ -256,7 +290,7 @@ router.post('/exchange', async (req, res) => {
       configId,
       username,
       tokens: { ...data, expires_at: expiresAt },
-      storage: process.env.DATABASE_URL ? 'db' : 'url'
+      storage: HAS_DB ? 'db' : 'url'
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
