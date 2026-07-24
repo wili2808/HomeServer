@@ -46,16 +46,43 @@ export function createManifest(serverUrl) {
   };
 }
 
-export function createConfiguredManifest(serverUrl, config) {
+function decodeConfig(raw) {
+  try {
+    const decoded = decodeURIComponent(raw);
+    if (decoded.startsWith('{')) return JSON.parse(decoded);
+    return JSON.parse(Buffer.from(decoded, 'base64').toString('utf8'));
+  } catch {
+    return {};
+  }
+}
+
+export function createConfiguredManifest(serverUrl, rawConfig) {
+  const config = decodeConfig(rawConfig);
+  const selected = config.catalogs;
+  const catalogs = selected && selected.length > 0
+    ? CATALOG_TYPES.filter(c => selected.includes(c.id)).map(c => ({
+        type: c.type,
+        id: c.id,
+        name: c.name,
+        extra: [{ name: 'skip', isRequired: false }]
+      }))
+    : CATALOG_TYPES.map(c => ({
+        type: c.type,
+        id: c.id,
+        name: c.name,
+        extra: [{ name: 'skip', isRequired: false }]
+      }));
+
   return {
     ...BASE_MANIFEST,
-    id: `com.homeserver.stremio.${config}`,
+    id: `com.homeserver.stremio.${rawConfig}`,
+    catalogs,
     behaviorHints: {
       ...BASE_MANIFEST.behaviorHints,
       configurationRequired: false,
       configuration: {
         type: 'link',
-        link: `${serverUrl}/${config}/configure`
+        link: `${serverUrl}/${rawConfig}/configure`
       }
     }
   };
