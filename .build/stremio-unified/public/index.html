@@ -329,28 +329,11 @@ select {
       <span class="card-title"><span class="icon">📦</span> Streams</span>
     </div>
     <div class="field">
-      <label>UUID de AIOStreams</label>
-      <input type="text" id="aiostreamsConfig" placeholder="Tu UUID de AIOStreams (ej: a1b2c3d4-...)" autocomplete="off" spellcheck="false">
+      <label>URL de instalación de AIOStreams</label>
+      <input type="text" id="aiostreamsUrl" placeholder="http://homeserver:3338/stremio/{UUID}/{config}/manifest.json" autocomplete="off" spellcheck="false">
       <div class="field-hint">
-        Abre <code style="background:var(--bg-page);padding:0 0.3rem;border-radius:3px;font-size:0.75rem">http://homeserver:3338/configure</code>, configura AIOStreams, y copia el UUID de la URL de instalación.
+        En Stremio, andá a AIOStreams → Copiar URL de instalación, y pegalo acá. El addon extrae UUID y config automáticamente.
       </div>
-    </div>
-    <div class="field">
-      <label>Calidad preferida</label>
-      <select id="aiostreamsQuality">
-        <option value="">Sin preferencia</option>
-        <option value="4k">4K primero</option>
-        <option value="1080p" selected>1080p primero</option>
-        <option value="720p">720p primero</option>
-      </select>
-    </div>
-    <div class="field">
-      <label>Idioma preferido</label>
-      <select id="aiostreamsLanguage">
-        <option value="es" selected>Español</option>
-        <option value="en">English</option>
-        <option value="">Sin preferencia</option>
-      </select>
     </div>
     <div class="divider"></div>
     <div class="field">
@@ -551,14 +534,17 @@ function buildConfig() {
   const fanart = document.getElementById('fanartKey').value.trim();
   if (fanart) c.fanartKey = fanart;
 
-  const aio = document.getElementById('aiostreamsConfig').value.trim();
-  if (aio) c.aiostreamsConfig = aio;
-
-  const quality = document.getElementById('aiostreamsQuality').value;
-  if (quality) c.aiostreamsQuality = quality;
-
-  const lang = document.getElementById('aiostreamsLanguage').value;
-  if (lang) c.aiostreamsLanguage = lang;
+  // Parse AIOStreams install URL -> extract UUID + base64 config
+  const aioUrl = document.getElementById('aiostreamsUrl').value.trim();
+  if (aioUrl) {
+    const match = aioUrl.match(/\/stremio\/([^\/]+)\/([^\/]+)\//);
+    if (match) {
+      c.aiostreamsConfig = match[1];   // UUID
+      c.aiostreamsB64 = match[2];      // base64 config
+    } else {
+      showToast('No se pudo extraer la config de la URL de AIOStreams');
+    }
+  }
 
   c.useComet = document.getElementById('useComet').checked;
   c.useMediafusion = document.getElementById('useMediafusion').checked;
@@ -680,9 +666,10 @@ try {
     if (c.tmdbKey) document.getElementById('tmdbKey').value = c.tmdbKey;
     if (c.rpdbKey) document.getElementById('rpdbKey').value = c.rpdbKey;
     if (c.fanartKey) document.getElementById('fanartKey').value = c.fanartKey;
-    if (c.aiostreamsConfig) document.getElementById('aiostreamsConfig').value = c.aiostreamsConfig;
-    if (c.aiostreamsQuality) document.getElementById('aiostreamsQuality').value = c.aiostreamsQuality;
-    if (c.aiostreamsLanguage) document.getElementById('aiostreamsLanguage').value = c.aiostreamsLanguage;
+    if (c.aiostreamsConfig && c.aiostreamsB64) {
+      // Rebuild the AIOStreams URL from saved UUID + config
+      document.getElementById('aiostreamsUrl').value = `http://homeserver:3338/stremio/${c.aiostreamsConfig}/${c.aiostreamsB64}/manifest.json`;
+    }
     if (c.useComet === false) document.getElementById('useComet').checked = false;
     if (c.useMediafusion === false) document.getElementById('useMediafusion').checked = false;
     if (c.catalogs) {

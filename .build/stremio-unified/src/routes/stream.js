@@ -34,13 +34,10 @@ function deduplicate(streams) {
 }
 
 function buildAiostreamsUrl(config, type, id) {
-  const cfg = config.aiostreamsConfig || '';
-  let base = cfg ? `${AIOSTREAMS_BASE}/${cfg}` : AIOSTREAMS_BASE;
-  const params = new URLSearchParams();
-  if (config.aiostreamsQuality) params.set('quality', config.aiostreamsQuality);
-  if (config.aiostreamsLanguage) params.set('language', config.aiostreamsLanguage);
-  const qs = params.toString();
-  return `${base}/stream/${type}/${id}.json${qs ? '?' + qs : ''}`;
+  const uuid = config.aiostreamsConfig || '';
+  const cfgB64 = config.aiostreamsB64 || '';
+  if (!uuid || !cfgB64) return null;
+  return `${AIOSTREAMS_BASE}/stremio/${uuid}/${cfgB64}/stream/${type}/${id}.json`;
 }
 
 async function fetchUrl(label, url, signal) {
@@ -56,6 +53,7 @@ async function fetchUrl(label, url, signal) {
 
 async function queryAiostreams(config, type, id, signal) {
   const url = buildAiostreamsUrl(config, type, id);
+  if (!url) return { label: 'AIOStreams', streams: [], error: 'no config' };
   return fetchUrl('AIOStreams', url, signal);
 }
 
@@ -114,7 +112,7 @@ router.get('/stream/:type/:id.json', async (req, res) => {
 router.get('/:config/stream/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
   const config = decodeConfig(req.params.config);
-  const cacheKey = `stream_${config.aiostreamsConfig || 'default'}_${type}_${id}`;
+  const cacheKey = `stream_${config.aiostreamsConfig || ''}_${config.aiostreamsB64 || ''}_${type}_${id}`;
 
   const streams = await getCached(cacheKey, STREAM_CACHE_TTL, () =>
     fetchStreams(config, type, id)
