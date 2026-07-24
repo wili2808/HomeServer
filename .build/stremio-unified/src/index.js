@@ -8,6 +8,7 @@ import { createManifest, createConfiguredManifest } from './manifest.js';
 import { postgresPool, initializeDatabase } from './db/postgres.js';
 import { redisClient, connectRedis } from './db/redis.js';
 import traktAuthRouter from './auth/trakt.js';
+import catalogRouter from './routes/catalog.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -71,6 +72,9 @@ app.get('/', (req, res) => {
 
 // ─── Trakt Auth ───────────────────────────────────────
 app.use('/auth/trakt', traktAuthRouter);
+
+// ─── Catalog ──────────────────────────────────────────
+app.use(catalogRouter);
 
 // ─── Error Handler ────────────────────────────────────
 app.use((err, req, res, _next) => {

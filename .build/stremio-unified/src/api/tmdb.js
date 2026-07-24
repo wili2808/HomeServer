@@ -1,18 +1,64 @@
 const TMDB_API = 'https://api.themoviedb.org/3';
 const TMDB_IMG = 'https://image.tmdb.org/t/p';
 
+const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+
+async function tmdbFetch(url) {
+  const res = await fetch(url, {
+    headers: { 'User-Agent': CHROME_UA, 'Accept': 'application/json' }
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
 export function getTmdbKey() {
   return process.env.TMDB_API_KEY;
 }
 
-export async function findByImdb(imdbId) {
-  const key = getTmdbKey();
-  if (!key) throw new Error('TMDB_API_KEY not set');
-  const res = await fetch(
-    `${TMDB_API}/find/${imdbId}?external_source=imdb_id&api_key=${key}`
-  );
-  if (!res.ok) return null;
-  return res.json();
+export async function findByImdb(imdbId, apiKey) {
+  const key = apiKey || getTmdbKey();
+  if (!key) return null;
+  return tmdbFetch(`${TMDB_API}/find/${imdbId}?external_source=imdb_id&api_key=${key}`);
+}
+
+export async function getMovieByTmdbId(tmdbId, apiKey, language = 'es') {
+  const key = apiKey || getTmdbKey();
+  if (!key) return null;
+  const detail = await tmdbFetch(`${TMDB_API}/movie/${tmdbId}?language=${language}&api_key=${key}`);
+  if (!detail) return null;
+  return {
+    id: detail.imdb_id,
+    type: 'movie',
+    name: detail.title,
+    poster: detail.poster_path ? `${TMDB_IMG}/w500${detail.poster_path}` : undefined,
+    background: detail.backdrop_path ? `${TMDB_IMG}/original${detail.backdrop_path}` : undefined,
+    description: detail.overview,
+    releaseInfo: detail.release_date || '',
+    posterShape: 'poster',
+    imdbRating: detail.vote_average?.toFixed(1),
+    genres: (detail.genres || []).map(g => g.name),
+    runtime: detail.runtime ? `${detail.runtime} min` : undefined
+  };
+}
+
+export async function getSeriesByTmdbId(tmdbId, apiKey, language = 'es') {
+  const key = apiKey || getTmdbKey();
+  if (!key) return null;
+  const detail = await tmdbFetch(`${TMDB_API}/tv/${tmdbId}?language=${language}&api_key=${key}`);
+  if (!detail) return null;
+  return {
+    id: detail.external_ids?.imdb_id || `tmdb:${tmdbId}`,
+    type: 'series',
+    name: detail.name,
+    poster: detail.poster_path ? `${TMDB_IMG}/w500${detail.poster_path}` : undefined,
+    background: detail.backdrop_path ? `${TMDB_IMG}/original${detail.backdrop_path}` : undefined,
+    description: detail.overview,
+    releaseInfo: detail.first_air_date || '',
+    posterShape: 'poster',
+    imdbRating: detail.vote_average?.toFixed(1),
+    genres: (detail.genres || []).map(g => g.name),
+    runtime: detail.episode_run_time?.[0] ? `${detail.episode_run_time[0]} min` : undefined
+  };
 }
 
 export async function getSeriesMeta(imdbId, language = 'es') {
@@ -23,17 +69,13 @@ export async function getSeriesMeta(imdbId, language = 'es') {
   if (!findData?.tv_results?.length) return null;
 
   const tmdbId = findData.tv_results[0].id;
-  const detailRes = await fetch(
-    `${TMDB_API}/tv/${tmdbId}?language=${language}&api_key=${key}`
-  );
-  if (!detailRes.ok) return null;
-  const detail = await detailRes.json();
+  const detail = await tmdbFetch(`${TMDB_API}/tv/${tmdbId}?language=${language}&api_key=${key}`);
+  if (!detail) return null;
 
   const seasonPromises = (detail.seasons || [])
     .filter(s => s.season_number > 0)
     .map(s =>
-      fetch(`${TMDB_API}/tv/${tmdbId}/season/${s.season_number}?language=${language}&api_key=${key}`)
-        .then(r => r.ok ? r.json() : null)
+      tmdbFetch(`${TMDB_API}/tv/${tmdbId}/season/${s.season_number}?language=${language}&api_key=${key}`)
     );
   const seasonData = (await Promise.all(seasonPromises)).filter(Boolean);
 
@@ -76,11 +118,8 @@ export async function getMovieMeta(imdbId, language = 'es') {
   if (!findData?.movie_results?.length) return null;
 
   const tmdbId = findData.movie_results[0].id;
-  const detailRes = await fetch(
-    `${TMDB_API}/movie/${tmdbId}?language=${language}&api_key=${key}`
-  );
-  if (!detailRes.ok) return null;
-  const detail = await detailRes.json();
+  const detail = await tmdbFetch(`${TMDB_API}/movie/${tmdbId}?language=${language}&api_key=${key}`);
+  if (!detail) return null;
 
   return {
     id: imdbId,
