@@ -9,6 +9,7 @@ import { postgresPool, initializeDatabase } from './db/postgres.js';
 import { redisClient, connectRedis } from './db/redis.js';
 import traktAuthRouter from './auth/trakt.js';
 import catalogRouter from './routes/catalog.js';
+import metaRouter from './routes/meta.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -75,6 +76,9 @@ app.use('/auth/trakt', traktAuthRouter);
 
 // ─── Catalog ──────────────────────────────────────────
 app.use(catalogRouter);
+
+// ─── Meta ─────────────────────────────────────────────
+app.use(metaRouter);
 
 // ─── Error Handler ────────────────────────────────────
 app.use((err, req, res, _next) => {
