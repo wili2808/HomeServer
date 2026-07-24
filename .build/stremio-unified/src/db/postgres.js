@@ -1,0 +1,53 @@
+import pg from 'pg';
+
+const { Pool } = pg;
+
+const DATABASE_URL = process.env.DATABASE_URL;
+
+export const postgresPool = new Pool({
+  connectionString: DATABASE_URL || 'postgres://unified:changeme@localhost:5432/unified',
+  max: 20,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 5000
+});
+
+postgresPool.on('error', (err) => {
+  console.error('[DB] Unexpected error on idle client:', err.message);
+});
+
+export async function initializeDatabase() {
+  if (!DATABASE_URL) {
+    console.warn('[DB] No DATABASE_URL set, skipping database initialization');
+    return false;
+  }
+  try {
+    const client = await postgresPool.connect();
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS trakt_tokens (
+        id SERIAL PRIMARY KEY,
+        user_id VARCHAR(64) UNIQUE,
+        access_token TEXT NOT NULL,
+        refresh_token TEXT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS watched_history (
+        id SERIAL PRIMARY KEY,
+        user_id VARCHAR(64) NOT NULL,
+        imdb_id VARCHAR(16) NOT NULL,
+        media_type VARCHAR(8) NOT NULL,
+        season INTEGER,
+        episode INTEGER,
+        watched_at TIMESTAMP,
+        UNIQUE(user_id, imdb_id, season, episode)
+      );
+    `);
+    client.release();
+    console.log('[DB] Schema initialized');
+    return true;
+  } catch (err) {
+    console.error('[DB] Initialization error:', err.message);
+    return false;
+  }
+}
