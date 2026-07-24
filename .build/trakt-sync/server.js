@@ -1527,32 +1527,46 @@ async function fetchTraktWatchedData(accessToken, clientId) {
     return cached.data;
   }
 
+  const headers = {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${accessToken}`,
+    'trakt-api-version': '2',
+    'trakt-api-key': clientId,
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'application/json',
+    'Accept-Language': 'en-US,en;q=0.9'
+  };
+
   try {
     console.log(`[TRAKT WATCHED] Fetching watched shows and movies from Trakt...`);
-    const [showsRes, moviesRes] = await Promise.all([
-      fetch('https://api.trakt.tv/users/me/watched/shows', {
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'trakt-api-version': '2',
-          'trakt-api-key': clientId,
-          'Content-Type': 'application/json'
-        }
-      }),
-      fetch('https://api.trakt.tv/users/me/watched/movies', {
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'trakt-api-version': '2',
-          'trakt-api-key': clientId,
-          'Content-Type': 'application/json'
-        }
-      })
-    ]);
 
-    if (!showsRes.ok || !moviesRes.ok) {
-      throw new Error(`Trakt API error: shows=${showsRes.status} movies=${moviesRes.status}`);
+    // Trakt API now requires extended=progress for season/episode breakdown.
+    // Also paginated: max 100 per page with extended=progress.
+    const baseUrl = 'https://api.trakt.tv';
+
+    async function fetchPaginatedWatched(endpoint) {
+      const allItems = [];
+      let page = 1;
+      const limit = 100;
+      while (true) {
+        const url = `${baseUrl}${endpoint}?page=${page}&limit=${limit}&extended=progress`;
+        const res = await fetch(url, { headers });
+        if (!res.ok) throw new Error(`Trakt API error: ${endpoint} status=${res.status}`);
+        const items = await res.json();
+        if (!items || items.length === 0) break;
+        allItems.push(...items);
+        const totalPages = parseInt(res.headers.get('x-pagination-page-count') || '1');
+        if (page >= totalPages) break;
+        page++;
+      }
+      return allItems;
     }
 
-    const [shows, movies] = await Promise.all([showsRes.json(), moviesRes.json()]);
+    const [shows, movies] = await Promise.all([
+      fetchPaginatedWatched('/users/me/watched/shows'),
+      fetchPaginatedWatched('/users/me/watched/movies')
+    ]);
+
     const data = { shows, movies };
     traktWatchedCache.set(cacheKey, { data, timestamp: Date.now() });
     console.log(`[TRAKT WATCHED] Cached ${shows.length} shows, ${movies.length} movies`);
@@ -2475,25 +2489,26 @@ async function fetchTmdbMeta(imdbId, type, language = 'es') {
   }
 
   const tmdbKey = process.env.TMDB_API_KEY;
-  if (!tmdbKey) return null;
+  if (!tmdbKey) { console.error(`[TMDB META] No API key`); return null; }
 
   try {
-    // Get TMDB ID from IMDB ID
+    console.log(`[TMDB META] Fetching ${type} ${imdbId} in ${language}`);
     const findRes = await fetch(
       `https://api.themoviedb.org/3/find/${imdbId}?external_source=imdb_id&api_key=${tmdbKey}`
     );
-    if (!findRes.ok) return null;
+    if (!findRes.ok) { console.error(`[TMDB META] Find failed: ${findRes.status}`); return null; }
     const findData = await findRes.json();
 
     if (type === 'series') {
       const results = findData.tv_results;
-      if (!results || results.length === 0) return null;
+      if (!results || results.length === 0) { console.error(`[TMDB META] No tv_results for ${imdbId}`); return null; }
       const tmdbId = results[0].id;
+      console.log(`[TMDB META] TMDB ID=${tmdbId} for ${imdbId}`);
 
       const [detailRes] = await Promise.all([
         fetch(`https://api.themoviedb.org/3/tv/${tmdbId}?language=${language}&api_key=${tmdbKey}`)
       ]);
-      if (!detailRes.ok) return null;
+      if (!detailRes.ok) { console.error(`[TMDB META] Detail failed: ${detailRes.status}`); return null; }
       const detail = await detailRes.json();
 
       // Fetch all seasons
@@ -2534,18 +2549,20 @@ async function fetchTmdbMeta(imdbId, type, language = 'es') {
         runtime: detail.episode_run_time?.[0] ? `${detail.episode_run_time[0]} min` : undefined,
         videos
       };
+      console.log(`[TMDB META] Cached series ${imdbId} with ${meta.videos?.length || 0} episodes`);
       tmdbMetaCache.set(cacheKey, { data: meta, timestamp: Date.now() });
       return meta;
 
     } else {
       const results = findData.movie_results;
-      if (!results || results.length === 0) return null;
+      if (!results || results.length === 0) { console.error(`[TMDB META] No movie_results for ${imdbId}`); return null; }
       const tmdbId = results[0].id;
+      console.log(`[TMDB META] TMDB ID=${tmdbId} for ${imdbId}`);
 
       const detailRes = await fetch(
         `https://api.themoviedb.org/3/movie/${tmdbId}?language=${language}&api_key=${tmdbKey}`
       );
-      if (!detailRes.ok) return null;
+      if (!detailRes.ok) { console.error(`[TMDB META] Movie detail failed: ${detailRes.status}`); return null; }
       const detail = await detailRes.json();
 
       const meta = {
@@ -2561,6 +2578,7 @@ async function fetchTmdbMeta(imdbId, type, language = 'es') {
         genres: (detail.genres || []).map(g => g.name),
         runtime: detail.runtime ? `${detail.runtime} min` : undefined
       };
+      console.log(`[TMDB META] Cached movie ${imdbId}`);
       tmdbMetaCache.set(cacheKey, { data: meta, timestamp: Date.now() });
       return meta;
     }
@@ -2594,20 +2612,22 @@ app.get("/configured/:config/meta/:type/:id.json", async (req, res) => {
       return res.json({ meta: null });
     }
 
-    if (type === 'series' && metaData.videos) {
+    // Clone metaData to avoid mutating cache
+    const resultMeta = { ...metaData, videos: metaData.videos ? [...metaData.videos] : undefined };
+
+    if (type === 'series' && resultMeta.videos) {
       const watchedShow = watchedData.shows.find(s => s.show.ids.imdb === id);
       if (watchedShow && watchedShow.seasons) {
         const watchedEpisodes = new Set();
         for (const season of watchedShow.seasons) {
           if (season.episodes) {
             for (const ep of season.episodes) {
-              watchedEpisodes.add(`${season.season}:${ep.number}`);
+              watchedEpisodes.add(`${season.number}:${ep.number}`);
             }
           }
         }
         if (watchedEpisodes.size > 0) {
-          console.log(`[META] Marking ${watchedEpisodes.size} episodes as watched for ${id}`);
-          metaData.videos = metaData.videos.map(video => {
+          resultMeta.videos = resultMeta.videos.map(video => {
             if (video.season != null && video.episode != null && watchedEpisodes.has(`${video.season}:${video.episode}`)) {
               return { ...video, title: `✔️ ${video.title}` };
             }
@@ -2619,11 +2639,11 @@ app.get("/configured/:config/meta/:type/:id.json", async (req, res) => {
       const watchedMovie = watchedData.movies.find(m => m.movie.ids.imdb === id);
       if (watchedMovie) {
         console.log(`[META] Marking movie ${id} as watched`);
-        metaData.name = `✔️ ${metaData.name}`;
+        resultMeta.name = `✔️ ${resultMeta.name}`;
       }
     }
 
-    res.json({ meta: metaData });
+    res.json({ meta: resultMeta });
 
   } catch (error) {
     console.error(`[META] Error: ${error.message}`);
@@ -2898,9 +2918,11 @@ app.get("/configured/:config/trakt-action", async (req, res) => {
         if (result.success) {
           console.log(`[TRAKT] ✅ ${result.message}`);
 
-          // Clear user rating cache after rating action
-          const cacheKey = `${imdbId}_${type}_${season || ''}_${episode || ''}_${userConfig.access_token.substring(0, 10)}`;
+          // Clear caches so checkmarks appear immediately
+          const tokenPrefix = userConfig.access_token.substring(0, 10);
+          const cacheKey = `${imdbId}_${type}_${season || ''}_${episode || ''}_${tokenPrefix}`;
           userRatingCache.delete(cacheKey);
+          traktWatchedCache.delete(`watched_${tokenPrefix}`);
         } else {
           console.error(`[TRAKT] ❌ Action failed: ${result.error}`);
           // If it's an auth error after refresh attempt, give clear guidance
@@ -2923,6 +2945,18 @@ app.get("/configured/:config/trakt-action", async (req, res) => {
 // ============================================
 // Default Routes
 // ============================================
+
+app.get("/meta/:type/:id.json", async (req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  // Debug: return meta without auth (no watched data)
+  const metaData = await fetchTmdbMeta(req.params.id, req.params.type, 'es');
+  console.log(`[META DEBUG] Returning meta for ${req.params.id} with ${metaData?.videos?.length || 0} videos`);
+  if (metaData?.videos) {
+    console.log(`[META DEBUG] First video title: "${metaData.videos[0]?.title}"`);
+  }
+  res.json({ meta: metaData || null });
+});
 
 app.get("/stream/:type/:id.json", (req, res) => {
   res.setHeader('Content-Type', 'application/json');
