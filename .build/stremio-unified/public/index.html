@@ -1,28 +1,708 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HomeServer Unified - Configuración</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f0f0f; color: #e0e0e0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
-    .container { max-width: 520px; width: 100%; padding: 2rem; }
-    h1 { font-size: 1.5rem; margin-bottom: 0.5rem; }
-    p { color: #888; margin-bottom: 1.5rem; font-size: 0.9rem; }
-    .placeholder { text-align: center; padding: 3rem; border: 1px dashed #333; border-radius: 12px; }
-    .placeholder h2 { font-size: 2rem; margin-bottom: 1rem; }
-    .placeholder p { color: #666; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HomeServer Unified — Configuración</title>
+<style>
+:root {
+  --bg-page: #0d0d0f;
+  --bg-surface: #141418;
+  --bg-elevated: #1c1c22;
+  --bg-input: #0d0d0f;
+  --text-primary: #e8e8ed;
+  --text-secondary: #9898a8;
+  --text-tertiary: #686878;
+  --border: rgba(255,255,255,0.06);
+  --border-hover: rgba(255,255,255,0.12);
+  --accent: #e85d5d;
+  --accent-hover: #f06f6f;
+  --accent-dim: rgba(232,93,93,0.12);
+  --teal: #4bc0c0;
+  --teal-dim: rgba(75,192,192,0.1);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --font: -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  --font-mono: 'SF Mono','Fira Code','Cascadia Code',Consolas,monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 15px; }
+body {
+  font-family: var(--font);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 2rem 1rem;
+  line-height: 1.5;
+}
+.container {
+  width: 100%;
+  max-width: 560px;
+}
+/* Header */
+.header {
+  margin-bottom: 2rem;
+  text-align: center;
+}
+.header h1 {
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+.header h1 .mark { color: var(--accent); }
+.header p {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+}
+/* Cards */
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1rem;
+}
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.card-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.card-title .icon { font-size: 1rem; }
+/* Trakt auth */
+.trakt-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+.trakt-status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.trakt-status .dot.off { background: #555; }
+.trakt-status .dot.on { background: var(--teal); box-shadow: 0 0 6px rgba(75,192,192,0.4); }
+.trakt-user { color: var(--text-secondary); font-size: 0.8rem; }
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  text-decoration: none;
+}
+.btn:hover { background: rgba(255,255,255,0.08); border-color: var(--border-hover); }
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-sm { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+.btn-ghost:hover { background: rgba(255,255,255,0.05); color: var(--text-primary); }
+/* Form fields */
+.field { margin-bottom: 1rem; }
+.field:last-child { margin-bottom: 0; }
+.field label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: 0.35rem;
+}
+.field-hint {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  margin-top: 0.25rem;
+}
+input[type="text"], input[type="url"], select {
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-family: inherit;
+  transition: border-color 0.15s;
+}
+input:focus, select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+select {
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%239898a8' viewBox='0 0 16 16'%3E%3Cpath d='M8 11.5L3 6.5h10z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  padding-right: 2rem;
+}
+/* Toggles */
+.toggle-group { display: flex; flex-direction: column; gap: 0.35rem; }
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0;
+  font-size: 0.85rem;
+}
+.toggle-row label { color: var(--text-primary); cursor: pointer; }
+.toggle {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.toggle input { opacity: 0; width: 0; height: 0; }
+.toggle .slider {
+  position: absolute;
+  inset: 0;
+  background: #333;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.toggle .slider::before {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  left: 2px;
+  bottom: 2px;
+  background: #888;
+  border-radius: 50%;
+  transition: transform 0.2s, background 0.2s;
+}
+.toggle input:checked + .slider { background: var(--teal); }
+.toggle input:checked + .slider::before {
+  transform: translateX(16px);
+  background: #fff;
+}
+/* URL output */
+.url-output {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.url-output input {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  padding: 0.5rem 0.65rem;
+  user-select: all;
+}
+.url-hint {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  margin-top: 0.5rem;
+  text-align: center;
+}
+/* Status toast */
+.toast {
+  position: fixed;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%) translateY(80px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 1.2rem;
+  font-size: 0.85rem;
+  opacity: 0;
+  transition: transform 0.3s ease, opacity 0.3s ease;
+  pointer-events: none;
+  z-index: 100;
+}
+.toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+/* Divider */
+.divider {
+  height: 1px;
+  background: var(--border);
+  margin: 1rem 0;
+}
+/* Responsive */
+@media (max-width: 500px) {
+  body { padding: 1rem 0.75rem; }
+  .card { padding: 1rem 1.15rem; }
+}
+/* Loading */
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
 </head>
 <body>
-  <div class="container">
-    <h1>🏠 HomeServer Unified</h1>
-    <p>Configuración próximamente — usa la URL de Stremio mientras tanto.</p>
-    <div class="placeholder">
-      <h2>⚙️</h2>
-      <p>La interfaz de configuración estará disponible en la Etapa 5 del desarrollo.</p>
+<div class="container">
+  <div class="header">
+    <h1><span class="mark">◈</span> HomeServer Unified</h1>
+    <p>Addon unificado para Stremio</p>
+  </div>
+
+  <!-- Trakt Auth -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title"><span class="icon">🔐</span> Trakt</span>
+      <div id="traktStatus" class="trakt-status">
+        <span class="dot off"></span>
+        <span>Verificando…</span>
+      </div>
+    </div>
+    <div id="traktActions" style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+      <a id="traktLoginBtn" class="btn btn-primary" href="/auth/trakt/login" target="_blank">Iniciar sesión en Trakt</a>
+      <button id="traktRefreshBtn" class="btn btn-sm" style="display:none">Refrescar</button>
+      <button id="traktLogoutBtn" class="btn btn-sm btn-ghost" style="display:none;color:var(--accent)">Desconectar</button>
+      <span id="traktUser" class="trakt-user"></span>
+    </div>
+    <div class="field-hint" style="margin-top:0.5rem">
+      Necesario para watchlists, recomendaciones, y checkmarks ✔️.
+      Si ya tienes un token, pégalo abajo.
     </div>
   </div>
+
+  <!-- API Keys -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title"><span class="icon">🔑</span> API Keys</span>
+    </div>
+    <div class="field">
+      <label>TMDB API Key</label>
+      <input type="text" id="tmdbKey" placeholder="Tu API key de TMDB" autocomplete="off" spellcheck="false">
+      <div class="field-hint">Requerido para metadata y posters en español.</div>
+    </div>
+    <div class="field">
+      <label>RPDB API Key <span style="color:var(--text-tertiary)">(opcional)</span></label>
+      <input type="text" id="rpdbKey" placeholder="RPDB key para posters 4K" autocomplete="off" spellcheck="false">
+      <div class="field-hint">Posters en 4K desde RPDB.</div>
+    </div>
+    <div class="field">
+      <label>Fanart.tv API Key <span style="color:var(--text-tertiary)">(opcional)</span></label>
+      <input type="text" id="fanartKey" placeholder="Fanart.tv key para logos HD" autocomplete="off" spellcheck="false">
+      <div class="field-hint">Logos HD de series/películas.</div>
+    </div>
+  </div>
+
+  <!-- Streams -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title"><span class="icon">📦</span> Streams</span>
+    </div>
+    <div class="field">
+      <label>UUID de AIOStreams</label>
+      <input type="text" id="aiostreamsConfig" placeholder="Tu UUID de AIOStreams (ej: a1b2c3d4-...)" autocomplete="off" spellcheck="false">
+      <div class="field-hint">
+        Abre <code style="background:var(--bg-page);padding:0 0.3rem;border-radius:3px;font-size:0.75rem">http://homeserver:3338/configure</code>, configura AIOStreams, y copia el UUID de la URL de instalación.
+      </div>
+    </div>
+    <div class="field">
+      <label>Calidad preferida</label>
+      <select id="aiostreamsQuality">
+        <option value="">Sin preferencia</option>
+        <option value="4k">4K primero</option>
+        <option value="1080p" selected>1080p primero</option>
+        <option value="720p">720p primero</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Idioma preferido</label>
+      <select id="aiostreamsLanguage">
+        <option value="es" selected>Español</option>
+        <option value="en">English</option>
+        <option value="">Sin preferencia</option>
+      </select>
+    </div>
+    <div class="divider"></div>
+    <div class="field">
+      <label style="margin-bottom:0.5rem">Fuentes de respaldo (fallback)</label>
+      <div class="toggle-group">
+        <div class="toggle-row">
+          <label for="useComet">Comet</label>
+          <div class="toggle">
+            <input type="checkbox" id="useComet" checked>
+            <span class="slider"></span>
+          </div>
+        </div>
+        <div class="toggle-row">
+          <label for="useMediafusion">MediaFusion</label>
+          <div class="toggle">
+            <input type="checkbox" id="useMediafusion" checked>
+            <span class="slider"></span>
+          </div>
+        </div>
+      </div>
+      <div class="field-hint">AIOStreams se consulta primero. Si no devuelve resultados, se usan estas fuentes.</div>
+    </div>
+  </div>
+
+  <!-- Catálogos -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title"><span class="icon">📺</span> Catálogos</span>
+      <button id="toggleAllCatalogs" class="btn btn-sm btn-ghost" style="font-size:0.75rem">Alternar todo</button>
+    </div>
+    <div class="toggle-group" id="catalogToggles">
+      <div class="toggle-row"><label for="cat_trending_movies">Tendencias — Películas</label><div class="toggle"><input type="checkbox" id="cat_trending_movies" class="cat-checkbox" data-id="trending_movies" checked><span class="slider"></span></div></div>
+      <div class="toggle-row"><label for="cat_trending_series">Tendencias — Series</label><div class="toggle"><input type="checkbox" id="cat_trending_series" class="cat-checkbox" data-id="trending_series" checked><span class="slider"></span></div></div>
+      <div class="toggle-row"><label for="cat_popular_movies">Populares — Películas</label><div class="toggle"><input type="checkbox" id="cat_popular_movies" class="cat-checkbox" data-id="popular_movies" checked><span class="slider"></span></div></div>
+      <div class="toggle-row"><label for="cat_popular_series">Populares — Series</label><div class="toggle"><input type="checkbox" id="cat_popular_series" class="cat-checkbox" data-id="popular_series" checked><span class="slider"></span></div></div>
+      <div class="toggle-row"><label for="cat_watchlist_movies">Watchlist — Películas</label><div class="toggle"><input type="checkbox" id="cat_watchlist_movies" class="cat-checkbox" data-id="watchlist_movies" checked><span class="slider"></span></div></div>
+      <div class="toggle-row"><label for="cat_watchlist_series">Watchlist — Series</label><div class="toggle"><input type="checkbox" id="cat_watchlist_series" class="cat-checkbox" data-id="watchlist_series" checked><span class="slider"></span></div></div>
+      <div class="toggle-row"><label for="cat_recommendations_movies">Recomendaciones — Películas</label><div class="toggle"><input type="checkbox" id="cat_recommendations_movies" class="cat-checkbox" data-id="recommendations_movies" checked><span class="slider"></span></div></div>
+      <div class="toggle-row"><label for="cat_recommendations_series">Recomendaciones — Series</label><div class="toggle"><input type="checkbox" id="cat_recommendations_series" class="cat-checkbox" data-id="recommendations_series" checked><span class="slider"></span></div></div>
+      <div class="toggle-row"><label for="cat_watched_movies">Visto — Películas</label><div class="toggle"><input type="checkbox" id="cat_watched_movies" class="cat-checkbox" data-id="watched_movies" checked><span class="slider"></span></div></div>
+      <div class="toggle-row"><label for="cat_watched_series">Visto — Series</label><div class="toggle"><input type="checkbox" id="cat_watched_series" class="cat-checkbox" data-id="watched_series" checked><span class="slider"></span></div></div>
+    </div>
+  </div>
+
+  <!-- Token manual -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title"><span class="icon">🔏</span> Token de acceso (opcional)</span>
+    </div>
+    <div class="field">
+      <input type="text" id="accessToken" placeholder="access_token de Trakt (si ya tienes uno)" autocomplete="off" spellcheck="false">
+      <div class="field-hint">Si ya iniciaste sesión arriba, esto se llena solo. Si prefieres un token persistente, pégalo aquí.</div>
+    </div>
+  </div>
+
+  <!-- Generate URL -->
+  <div class="card" style="border-color:var(--accent-dim)">
+    <div class="card-header">
+      <span class="card-title"><span class="icon">🔗</span> Instalar en Stremio</span>
+    </div>
+    <button id="generateBtn" class="btn btn-primary" style="width:100%;justify-content:center;padding:0.7rem">Generar URL de instalación</button>
+    <div id="urlSection" style="display:none">
+      <div class="url-output">
+        <input type="text" id="installUrl" readonly>
+        <button id="copyBtn" class="btn btn-sm" style="flex-shrink:0">Copiar</button>
+      </div>
+      <div class="url-hint">
+        Abre esta URL en Stremio (o cópiala al portapapeles y pégala en Stremio).
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="toast"></div>
+
+<script>
+const SERVER = window.location.origin;
+
+// ─── Trakt Auth Status ─────────────────────────────────
+async function checkTraktStatus() {
+  const el = document.getElementById('traktStatus');
+  const userEl = document.getElementById('traktUser');
+  const loginBtn = document.getElementById('traktLoginBtn');
+  const refreshBtn = document.getElementById('traktRefreshBtn');
+  const logoutBtn = document.getElementById('traktLogoutBtn');
+  const tokenInput = document.getElementById('accessToken');
+
+  // Check URL params for code
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get('code');
+  if (code) {
+    // Exchanged successfully — redirected back
+    history.replaceState(null, '', window.location.pathname);
+  }
+
+  // Try stored token
+  const savedToken = localStorage.getItem('trakt_access_token');
+  const savedUser = localStorage.getItem('trakt_user');
+  if (savedToken) {
+    tokenInput.value = savedToken;
+  }
+
+  if (savedToken && savedUser) {
+    el.innerHTML = '<span class="dot on"></span> Conectado como ' + escapeHtml(savedUser);
+    loginBtn.style.display = 'none';
+    refreshBtn.style.display = '';
+    logoutBtn.style.display = '';
+    userEl.textContent = '';
+    return savedToken;
+  }
+
+  // Try to verify via status endpoint
+  try {
+    const r = await fetch(SERVER + '/auth/trakt/status?access_token=' + encodeURIComponent(tokenInput.value || ''));
+    const data = await r.json();
+    if (data.authenticated) {
+      const user = data.user?.username || data.user?.name || 'Usuario Trakt';
+      localStorage.setItem('trakt_access_token', data.access_token || tokenInput.value);
+      localStorage.setItem('trakt_user', user);
+      el.innerHTML = '<span class="dot on"></span> Conectado como ' + escapeHtml(user);
+      tokenInput.value = data.access_token || tokenInput.value;
+      loginBtn.style.display = 'none';
+      refreshBtn.style.display = '';
+      logoutBtn.style.display = '';
+      return tokenInput.value;
+    }
+  } catch {}
+
+  el.innerHTML = '<span class="dot off"></span> No conectado';
+  loginBtn.style.display = '';
+  refreshBtn.style.display = 'none';
+  logoutBtn.style.display = 'none';
+  return null;
+}
+
+document.getElementById('traktLogoutBtn').addEventListener('click', () => {
+  localStorage.removeItem('trakt_access_token');
+  localStorage.removeItem('trakt_user');
+  document.getElementById('accessToken').value = '';
+  checkTraktStatus();
+  showToast('Sesión de Trakt cerrada');
+});
+
+document.getElementById('traktRefreshBtn').addEventListener('click', checkTraktStatus);
+
+// Trakt login — open in same window for OOB/postMessage flow
+document.getElementById('traktLoginBtn').addEventListener('click', (e) => {
+  e.preventDefault();
+  const loginUrl = SERVER + '/auth/trakt/login';
+  // Try popup
+  const w = window.open(loginUrl, 'trakt-login', 'width=600,height=700');
+  if (!w) {
+    // Popup blocked — navigate directly
+    window.location.href = loginUrl;
+  }
+});
+
+// Listen for postMessage from auth popup
+window.addEventListener('message', (e) => {
+  if (e.data?.type === 'trakt-auth') {
+    localStorage.setItem('trakt_access_token', e.data.access_token);
+    localStorage.setItem('trakt_user', e.data.user);
+    document.getElementById('accessToken').value = e.data.access_token;
+    checkTraktStatus();
+    showToast('Conectado a Trakt correctamente');
+  }
+});
+
+// Load TMDB key from env (the server can provide it)
+async function loadDefaults() {
+  try {
+    const r = await fetch(SERVER + '/auth/trakt/status');
+    const data = await r.json();
+    // TMDB key might be in config
+  } catch {}
+  // Pre-fill TMDB from localStorage
+  const saved = localStorage.getItem('tmdbKey');
+  if (saved) document.getElementById('tmdbKey').value = saved;
+}
+
+// ─── URL Generation ─────────────────────────────────────
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, function(m) {
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+}); }
+
+function buildConfig() {
+  const c = {};
+  const token = document.getElementById('accessToken').value.trim();
+  if (token) c.access_token = token;
+
+  const tmdb = document.getElementById('tmdbKey').value.trim();
+  if (tmdb) c.tmdbKey = tmdb;
+
+  const rpdb = document.getElementById('rpdbKey').value.trim();
+  if (rpdb) c.rpdbKey = rpdb;
+
+  const fanart = document.getElementById('fanartKey').value.trim();
+  if (fanart) c.fanartKey = fanart;
+
+  const aio = document.getElementById('aiostreamsConfig').value.trim();
+  if (aio) c.aiostreamsConfig = aio;
+
+  const quality = document.getElementById('aiostreamsQuality').value;
+  if (quality) c.aiostreamsQuality = quality;
+
+  const lang = document.getElementById('aiostreamsLanguage').value;
+  if (lang) c.aiostreamsLanguage = lang;
+
+  c.useComet = document.getElementById('useComet').checked;
+  c.useMediafusion = document.getElementById('useMediafusion').checked;
+
+  // Catalogs — include all that are checked
+  const catalogs = [];
+  document.querySelectorAll('.cat-checkbox:checked').forEach(el => catalogs.push(el.dataset.id));
+  // If not all are checked, store the enabled list
+  const totalCats = 10;
+  if (catalogs.length < totalCats) {
+    c.catalogs = catalogs;
+  }
+
+  return c;
+}
+
+function configToBase64(config) {
+  const json = JSON.stringify(config);
+  const utf8 = new TextEncoder().encode(json);
+  let bin = '';
+  for (const b of utf8) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function showToast(msg, duration) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), duration || 2500);
+}
+
+document.getElementById('generateBtn').addEventListener('click', () => {
+  const config = buildConfig();
+
+  // Validate
+  if (!config.tmdbKey) {
+    showToast('La API Key de TMDB es requerida');
+    return;
+  }
+
+  const b64 = configToBase64(config);
+  const url = 'stremio://' + window.location.host + '/' + b64 + '/manifest.json';
+
+  const section = document.getElementById('urlSection');
+  section.style.display = 'block';
+  document.getElementById('installUrl').value = url;
+  document.getElementById('generateBtn').textContent = 'Regenerar URL';
+  showToast('URL generada');
+});
+
+document.getElementById('copyBtn').addEventListener('click', () => {
+  const input = document.getElementById('installUrl');
+  input.select();
+  navigator.clipboard.writeText(input.value).then(() => {
+    showToast('¡URL copiada!');
+  }).catch(() => {
+    document.execCommand('copy');
+    showToast('¡URL copiada!');
+  });
+});
+
+// Toggle all catalogs
+document.getElementById('toggleAllCatalogs').addEventListener('click', () => {
+  const checkboxes = document.querySelectorAll('.cat-checkbox');
+  const someOff = Array.from(checkboxes).some(cb => !cb.checked);
+  checkboxes.forEach(cb => cb.checked = someOff);
+});
+
+// ─── Handle OAuth callback (hash fragment) ──────────────
+function handleCallback() {
+  const hash = window.location.hash.substring(1); // remove #
+  if (!hash) return;
+
+  const params = new URLSearchParams(hash);
+  const tokenB64 = params.get('tokens');
+  const username = params.get('username');
+
+  if (tokenB64) {
+    try {
+      const decoded = atob(decodeURIComponent(tokenB64));
+      const data = JSON.parse(decoded);
+      const token = data.access_token;
+      if (token) {
+        localStorage.setItem('trakt_access_token', token);
+        localStorage.setItem('trakt_user', username || 'TraktUser');
+        document.getElementById('accessToken').value = token;
+
+        // If in popup, notify opener and close
+        if (window.opener) {
+          window.opener.postMessage({
+            type: 'trakt-auth',
+            access_token: token,
+            user: username || 'TraktUser'
+          }, window.location.origin);
+          window.close();
+        }
+      }
+    } catch (e) {
+      console.error('Failed to parse token callback:', e);
+    }
+  }
+
+  // Clean hash
+  history.replaceState(null, '', window.location.pathname);
+}
+
+// ─── Init ───────────────────────────────────────────────
+handleCallback();
+checkTraktStatus();
+loadDefaults();
+
+// Restore preferences from localStorage
+try {
+  const saved = localStorage.getItem('config_preview');
+  if (saved) {
+    const c = JSON.parse(saved);
+    if (c.access_token) document.getElementById('accessToken').value = c.access_token;
+    if (c.tmdbKey) document.getElementById('tmdbKey').value = c.tmdbKey;
+    if (c.rpdbKey) document.getElementById('rpdbKey').value = c.rpdbKey;
+    if (c.fanartKey) document.getElementById('fanartKey').value = c.fanartKey;
+    if (c.aiostreamsConfig) document.getElementById('aiostreamsConfig').value = c.aiostreamsConfig;
+    if (c.aiostreamsQuality) document.getElementById('aiostreamsQuality').value = c.aiostreamsQuality;
+    if (c.aiostreamsLanguage) document.getElementById('aiostreamsLanguage').value = c.aiostreamsLanguage;
+    if (c.useComet === false) document.getElementById('useComet').checked = false;
+    if (c.useMediafusion === false) document.getElementById('useMediafusion').checked = false;
+    if (c.catalogs) {
+      document.querySelectorAll('.cat-checkbox').forEach(cb => {
+        cb.checked = c.catalogs.includes(cb.dataset.id);
+      });
+    }
+  }
+} catch {}
+
+// Save preferences on change
+function savePrefs() {
+  const c = buildConfig();
+  localStorage.setItem('config_preview', JSON.stringify(c));
+}
+document.querySelectorAll('input, select').forEach(el => {
+  el.addEventListener('change', savePrefs);
+  el.addEventListener('input', savePrefs);
+});
+
+</script>
 </body>
 </html>
