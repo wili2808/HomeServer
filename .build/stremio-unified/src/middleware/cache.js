@@ -1,9 +1,9 @@
 import { redisClient } from '../db/redis.js';
 
 const memoryCache = new Map();
-const MEMORY_TTL = 30 * 1000; // 30s
+const MEMORY_TTL = 30 * 1000;
 
-export async function getCached(key, ttl, fetcher, { useRedis = true, useMemory = true } = {}) {
+export async function getCached(key, ttlSeconds, fetcher, { useRedis = true, useMemory = true } = {}) {
   const now = Date.now();
 
   if (useMemory) {
@@ -21,15 +21,15 @@ export async function getCached(key, ttl, fetcher, { useRedis = true, useMemory 
         if (useMemory) memoryCache.set(key, { data: parsed, ts: now });
         return parsed;
       }
-    } catch { /* fallthrough */ }
+    } catch { }
   }
 
   const data = await fetcher();
 
-  if (useRedis && ttl) {
+  if (useRedis && ttlSeconds) {
     try {
-      await redisClient.set(key, JSON.stringify(data), 'EX', ttl);
-    } catch { /* ignore */ }
+      await redisClient.set(key, JSON.stringify(data), 'EX', ttlSeconds);
+    } catch { }
   }
   if (useMemory) memoryCache.set(key, { data, ts: now });
 
@@ -37,6 +37,13 @@ export async function getCached(key, ttl, fetcher, { useRedis = true, useMemory 
 }
 
 export function invalidateCache(pattern) {
+  for (const key of memoryCache.keys()) {
+    if (key.startsWith(pattern)) {
+      memoryCache.delete(key);
+    }
+  }
+}
+
+export function clearMemoryCache() {
   memoryCache.clear();
-  // Redis pattern-based invalidation requires SCAN which is async
 }

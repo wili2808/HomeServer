@@ -25,6 +25,7 @@ export async function initializeDatabase() {
     await client.query(`
       CREATE TABLE IF NOT EXISTS trakt_tokens (
         id SERIAL PRIMARY KEY,
+        config_id VARCHAR(64) UNIQUE,
         user_id VARCHAR(64) UNIQUE,
         access_token TEXT NOT NULL,
         refresh_token TEXT NOT NULL,
@@ -32,6 +33,7 @@ export async function initializeDatabase() {
         created_at TIMESTAMP DEFAULT NOW(),
         updated_at TIMESTAMP DEFAULT NOW()
       );
+
       CREATE TABLE IF NOT EXISTS watched_history (
         id SERIAL PRIMARY KEY,
         user_id VARCHAR(64) NOT NULL,
