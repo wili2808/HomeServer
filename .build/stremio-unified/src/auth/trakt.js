@@ -9,6 +9,7 @@ const TRAKT_CLIENT_ID = process.env.TRAKT_CLIENT_ID;
 const TRAKT_CLIENT_SECRET = process.env.TRAKT_CLIENT_SECRET;
 const SERVER_URL = process.env.SERVER_URL || `http://localhost:${parseInt(process.env.PORT || '3334', 10)}`;
 const CALLBACK_URL = `${SERVER_URL}/auth/trakt/callback`;
+const REDIRECT_URI = process.env.TRAKT_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob';
 
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -52,7 +53,7 @@ export async function refreshTokenInDb(refreshToken, clientId, clientSecret) {
       refresh_token: refreshToken,
       client_id: clientId || TRAKT_CLIENT_ID,
       client_secret: clientSecret || TRAKT_CLIENT_SECRET,
-      redirect_uri: CALLBACK_URL,
+      redirect_uri: REDIRECT_URI,
       grant_type: 'refresh_token'
     })
   });
@@ -108,7 +109,7 @@ router.get('/login', (req, res) => {
   }
 
   const state = generateConfigId();
-  const authUrl = `https://trakt.tv/oauth/authorize?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(CALLBACK_URL)}&state=${state}`;
+      const authUrl = `https://trakt.tv/oauth/authorize?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&state=${state}`;
   res.redirect(authUrl);
 });
 
@@ -125,7 +126,7 @@ router.get('/callback', async (req, res) => {
         code,
         client_id: TRAKT_CLIENT_ID,
         client_secret: TRAKT_CLIENT_SECRET,
-        redirect_uri: CALLBACK_URL,
+        redirect_uri: REDIRECT_URI,
         grant_type: 'authorization_code'
       })
     });
@@ -187,6 +188,38 @@ router.get('/status', async (req, res) => {
   }
 });
 
+router.get('/setup', (req, res) => {
+  const authUrl = `https://trakt.tv/oauth/authorize?response_type=code&client_id=${TRAKT_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
+  res.send(`
+    <html><body style="font-family:sans-serif;padding:40px;background:#1a1a1a;color:#e0e0e0">
+      <h2>Autenticación con Trakt</h2>
+      <ol>
+        <li><a href="${authUrl}" target="_blank" style="color:#4ea8de">Autorizar en Trakt</a></li>
+        <li>Copia el código que Trakt te muestra</li>
+        <li>Pégalo abajo y haz clic en Intercambiar</li>
+      </ol>
+      <form id="form">
+        <input type="text" id="code" placeholder="Código de Trakt" style="width:100%;padding:8px;margin:8px 0;background:#333;color:#fff;border:1px solid #555;border-radius:4px">
+        <button type="submit" style="padding:8px 16px;background:#4ea8de;color:#000;border:none;border-radius:4px;cursor:pointer">Intercambiar</button>
+      </form>
+      <pre id="result" style="background:#333;padding:12px;margin-top:16px;border-radius:4px;overflow:auto"></pre>
+      <script>
+        document.getElementById('form').onsubmit = async (e) => {
+          e.preventDefault();
+          const code = document.getElementById('code').value;
+          const res = await fetch('/auth/trakt/exchange', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ code })
+          });
+          const data = await res.json();
+          document.getElementById('result').textContent = JSON.stringify(data, null, 2);
+        };
+      </script>
+    </body></html>
+  `);
+});
+
 router.post('/exchange', async (req, res) => {
   const { code, client_id, client_secret } = req.body;
   if (!code) return res.status(400).json({ error: 'Missing code' });
@@ -198,7 +231,7 @@ router.post('/exchange', async (req, res) => {
         code,
         client_id: client_id || TRAKT_CLIENT_ID,
         client_secret: client_secret || TRAKT_CLIENT_SECRET,
-        redirect_uri: CALLBACK_URL,
+        redirect_uri: REDIRECT_URI,
         grant_type: 'authorization_code'
       })
     });
