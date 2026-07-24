@@ -1,0 +1,16 @@
+services:
+  homeserver-dns:
+    build: ../.build/dns-server
+    container_name: homeserver-dns
+    restart: unless-stopped
+    ports:
+      - "53:53/udp"
+    environment:
+      - HOST_IP=${HOST_IP:-192.168.100.13}
+    networks:
+      - default
+
+networks:
+  default:
+    name: homeserver
+    external: true

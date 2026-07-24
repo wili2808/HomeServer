@@ -1,0 +1,55 @@
+# HomeServer - Homepage Services
+# https://gethomepage.dev/en/configs/services/
+# Template: {{HOST_IP}} se reemplaza automáticamente al iniciar
+
+- Infraestructura:
+    - Portainer:
+        icon: portainer
+        href: http://{{HOST_IP}}:9000
+        description: Gestión de contenedores Docker
+    - Caddy:
+        icon: caddy
+        href: http://{{HOST_IP}}:8080/app/configure
+        description: MediaFusion frontend (clipboard fix vía Caddy)
+
+- Dashboard:
+    - Homepage:
+        icon: homepage
+        href: http://localhost:3000
+        description: Dashboard principal
+
+- Stremio Addons:
+    - Comet:
+        icon: stremio
+        href: http://{{HOST_IP}}:3336
+        description: Streams con Real-Debrid
+    - AIOMetadata:
+        icon: stremio
+        href: http://{{HOST_IP}}:3232
+        description: Metadata en español (TMDB, Fanart, etc.)
+    - trakt-catalog:
+        icon: trakt
+        href: http://{{HOST_IP}}:3335
+        description: Catálogos Trakt (Watchlist, History, etc.)
+    - trakt-sync:
+        icon: trakt
+        href: http://{{HOST_IP}}:3333
+        description: Marcar visto y calificar en Trakt
+    - AIOStreams:
+        icon: stremio
+        href: http://{{HOST_IP}}:3338
+        description: Agregador universal (como el público pero propio)
+    - MediaFusion:
+        icon: stremio
+        href: http://{{HOST_IP}}:3337
+        description: Streams con catálogo integrado
+
+- Monitorización:
+    - Uptime Kuma:
+        icon: uptime-kuma
+        href: http://{{HOST_IP}}:3001
+        description: Estado de servicios
+    - Watchtower:
+        icon: watchtower
+        href: http://{{HOST_IP}}:8080/app/configure
+        description: Actualización automática (headless, sin UI)
