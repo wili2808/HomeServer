@@ -42,9 +42,14 @@ node_modules/
 
 # Temporales
 tmp/
+temp/
 
 # Montura multimedia externa
 media/
+
+# Cachés y logs de runtime en compose
+compose/data/catalog-cache/
+compose/data/catalog-log/
 
 # Dependencias de build temporal (no el Dockerfile)
 .build/**/node_modules/
