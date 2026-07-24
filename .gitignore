@@ -3,6 +3,7 @@
 .env.local
 .env.prod
 .env.production
+.env.unified
 
 # Pero NO ignorar .env.example
 !.env.example

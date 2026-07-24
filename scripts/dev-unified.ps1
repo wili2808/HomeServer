@@ -14,9 +14,10 @@ param(
   [switch]$NoDotEnv
 )
 
-$ROOT = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$ROOT = Split-Path -Parent $PSScriptRoot
 $ADDON = Join-Path $ROOT ".build\stremio-unified"
 $ENV_FILE = Join-Path $ROOT ".env.unified"
+$NODEMON = Join-Path $ADDON "node_modules\.bin\nodemon.cmd"
 
 if (!$NoDotEnv -and (Test-Path $ENV_FILE)) {
   Get-Content $ENV_FILE | ForEach-Object {
@@ -35,4 +36,8 @@ Write-Host "📍 Puerto: $Port"
 Write-Host ""
 
 Set-Location $ADDON
-nodemon src/index.js
+if (Test-Path $NODEMON) {
+  & $NODEMON src/index.js
+} else {
+  node src/index.js
+}
