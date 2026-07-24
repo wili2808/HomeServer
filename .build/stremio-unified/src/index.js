@@ -56,7 +56,7 @@ app.get('/manifest.json', (req, res) => {
   res.json(createManifest(SERVER_URL));
 });
 
-app.get('/configured/:config/manifest.json', (req, res) => {
+app.get('/:config/manifest.json', (req, res) => {
   res.json(createConfiguredManifest(SERVER_URL, req.params.config));
 });
 
@@ -64,7 +64,7 @@ app.get('/configure', (req, res) => {
   res.sendFile(join(__dirname, '..', 'public', 'index.html'));
 });
 
-app.get('/configured/:config/configure', (req, res) => {
+app.get('/:config/configure', (req, res) => {
   res.redirect('/configure');
 });
 

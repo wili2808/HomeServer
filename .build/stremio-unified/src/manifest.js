@@ -55,7 +55,7 @@ export function createConfiguredManifest(serverUrl, config) {
       configurationRequired: false,
       configuration: {
         type: 'link',
-        link: `${serverUrl}/configured/${config}/configure`
+        link: `${serverUrl}/${config}/configure`
       }
     }
   };
