@@ -10,6 +10,7 @@ import { redisClient, connectRedis } from './db/redis.js';
 import traktAuthRouter from './auth/trakt.js';
 import catalogRouter from './routes/catalog.js';
 import metaRouter from './routes/meta.js';
+import streamRouter from './routes/stream.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -79,6 +80,9 @@ app.use(catalogRouter);
 
 // ─── Meta ─────────────────────────────────────────────
 app.use(metaRouter);
+
+// ─── Stream ───────────────────────────────────────────
+app.use(streamRouter);
 
 // ─── Error Handler ────────────────────────────────────
 app.use((err, req, res, _next) => {
