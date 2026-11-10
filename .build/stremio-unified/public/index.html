@@ -103,6 +103,35 @@ body {
 .trakt-status .dot.off { background: #555; }
 .trakt-status .dot.on { background: var(--teal); box-shadow: 0 0 6px rgba(75,192,192,0.4); }
 .trakt-user { color: var(--text-secondary); font-size: 0.8rem; }
+/* Device code flow */
+.device-panel {
+  margin-top: 0.9rem;
+  padding: 0.9rem 1rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.device-code {
+  font-family: var(--font-mono);
+  font-size: 2rem;
+  letter-spacing: 0.35rem;
+  font-weight: 700;
+  color: var(--teal);
+  text-align: center;
+  margin: 0.6rem 0;
+  user-select: all;
+}
+.device-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 0.6rem;
+}
+.device-link {
+  color: var(--teal);
+  word-break: break-all;
+}
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -148,7 +177,7 @@ body {
   color: var(--text-tertiary);
   margin-top: 0.25rem;
 }
-input[type="text"], input[type="url"], select {
+input[type="text"], input[type="url"], input[type="password"], select {
   width: 100%;
   padding: 0.55rem 0.75rem;
   border-radius: var(--radius-sm);
@@ -260,6 +289,40 @@ select {
   body { padding: 1rem 0.75rem; }
   .card { padding: 1rem 1.15rem; }
 }
+/* Sortable list */
+.sortable-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.sortable-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  cursor: grab;
+  user-select: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+.sortable-item:hover { border-color: var(--border-hover); }
+.sortable-item:active { cursor: grabbing; }
+.sortable-item .drag-handle {
+  color: var(--text-tertiary);
+  font-size: 1rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.sortable-item .item-icon { flex-shrink: 0; }
+.sortable-item .item-name { flex: 1; color: var(--text-primary); }
+.sortable-ghost { opacity: 0.4; background: var(--accent-dim); }
+.sortable-drag { opacity: 0.9; background: var(--bg-elevated); }
 /* Loading */
 .spinner {
   display: inline-block;
@@ -290,14 +353,27 @@ select {
       </div>
     </div>
     <div id="traktActions" style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
-      <a id="traktLoginBtn" class="btn btn-primary" href="/auth/trakt/login" target="_blank">Iniciar sesión en Trakt</a>
+      <button id="traktDeviceBtn" class="btn btn-primary">Conectar con código</button>
+      <a id="traktLoginBtn" class="btn btn-sm" href="/auth/trakt/login" target="_blank">Usar navegador</a>
       <button id="traktRefreshBtn" class="btn btn-sm" style="display:none">Refrescar</button>
       <button id="traktLogoutBtn" class="btn btn-sm btn-ghost" style="display:none;color:var(--accent)">Desconectar</button>
       <span id="traktUser" class="trakt-user"></span>
     </div>
+    <div id="devicePanel" class="device-panel" style="display:none">
+      <div style="font-size:0.85rem;color:var(--text-secondary)">
+        1. Abrí <a id="deviceUrl" class="device-link" href="https://trakt.tv/activate" target="_blank" rel="noopener">trakt.tv/activate</a>
+        &nbsp;·&nbsp; 2. Ingresá este código:
+      </div>
+      <div id="deviceCode" class="device-code">······</div>
+      <div id="deviceStatus" class="field-hint">Esperando confirmación…</div>
+      <div class="device-row">
+        <button id="deviceCopyBtn" class="btn btn-sm">Copiar código</button>
+        <button id="deviceCancelBtn" class="btn btn-sm btn-ghost">Cancelar</button>
+      </div>
+    </div>
     <div class="field-hint" style="margin-top:0.5rem">
       Necesario para watchlists, recomendaciones, y checkmarks ✔️.
-      Si ya tienes un token, pégalo abajo.
+      El código de dispositivo es el método recomendado para TV; no necesita redirect URI.
     </div>
   </div>
 
@@ -378,6 +454,72 @@ select {
     </div>
   </div>
 
+  <!-- Acciones Trakt -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title"><span class="icon">🎬</span> Acciones Trakt</span>
+    </div>
+    <div class="field">
+      <label>Orden de acciones en la lista de streams</label>
+      <div class="field-hint" style="margin-bottom:0.5rem">Arrastrá para reordenar cómo aparecen las acciones en Stremio.</div>
+      <ul id="streamOrderList" class="sortable-list"></ul>
+      <button id="resetStreamOrder" class="btn btn-sm btn-ghost" style="margin-top:0.5rem">Restablecer orden</button>
+    </div>
+    <div class="divider"></div>
+    <div class="field">
+      <label style="margin-bottom:0.5rem">⭐ Puntuaciones</label>
+      <div class="toggle-group">
+        <div class="toggle-row">
+          <label for="enableRatings">Habilitar puntuaciones (2-10)</label>
+          <label class="toggle">
+            <input type="checkbox" id="enableRatings" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <label for="showCurrentRating">Mostrar puntuación actual en Stremio</label>
+          <label class="toggle">
+            <input type="checkbox" id="showCurrentRating">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="field-hint" style="margin-bottom:0.25rem">
+          Al activarlo, tu puntuación actual aparecerá como opción en Stremio. Al hacer clic se eliminará la puntuación.
+        </div>
+        <div class="toggle-row">
+          <label for="enableRemoveRating">Habilitar opción "Eliminar Puntuación"</label>
+          <label class="toggle">
+            <input type="checkbox" id="enableRemoveRating" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <label for="autoMarkPlayed">Marcar automáticamente como visto al puntuar</label>
+          <label class="toggle">
+            <input type="checkbox" id="autoMarkPlayed" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="field">
+      <label style="margin-bottom:0.5rem">👁️ Estado de Visto</label>
+      <div class="toggle-group">
+        <div class="toggle-row">
+          <label for="keepLatestWatched">Mantener solo el último estado visto (eliminar duplicados)</label>
+          <label class="toggle">
+            <input type="checkbox" id="keepLatestWatched">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="field-hint">
+          Al activarlo, las entradas anteriores de visto para la misma película/episodio se eliminan al marcar como visto o al puntuar con "Marcar automáticamente como visto".
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Token manual -->
   <div class="card">
     <div class="card-header">
@@ -394,14 +536,48 @@ select {
     <div class="card-header">
       <span class="card-title"><span class="icon">🔗</span> Instalar en Stremio</span>
     </div>
-    <button id="generateBtn" class="btn btn-primary" style="width:100%;justify-content:center;padding:0.7rem">Generar URL de instalación</button>
+    <button id="generateBtn" class="btn btn-primary" style="width:100%;justify-content:center;padding:0.7rem">Generar enlace de instalación</button>
     <div id="urlSection" style="display:none">
-      <div class="url-output">
-        <input type="text" id="installUrl" readonly>
-        <button id="copyBtn" class="btn btn-sm" style="flex-shrink:0">Copiar</button>
+      <div class="field" style="margin-top:1rem">
+        <label>Dirección del addon</label>
+        <input type="text" id="baseUrlInput" placeholder="http://192.168.100.13:3334" spellcheck="false">
+        <div class="field-hint">
+          Es la dirección que van a usar la PC y la TV. Si más adelante lo publicás por
+          HTTPS (túnel o dominio), pegá esa dirección acá y regenerá.
+        </div>
       </div>
-      <div class="url-hint">
-        Abre esta URL en Stremio (o cópiala al portapapeles y pégala en Stremio).
+      <div class="field">
+        <label>URL del manifest</label>
+        <div class="url-output">
+          <input type="text" id="manifestUrl" readonly>
+          <button id="copyManifestBtn" class="btn btn-sm" style="flex-shrink:0">Copiar</button>
+        </div>
+        <div class="field-hint" id="hostHint"></div>
+      </div>
+
+      <div class="field">
+        <label>Instalar en tu cuenta de Stremio <span style="color:var(--teal)">(recomendado para LAN/TV)</span></label>
+        <input type="text" id="stremioEmail" placeholder="Email de Stremio" autocomplete="username">
+        <div style="height:0.4rem"></div>
+        <input type="password" id="stremioPassword" placeholder="Contraseña de Stremio" autocomplete="current-password">
+        <button id="stremioInstallBtn" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:0.6rem">Instalar en mi cuenta</button>
+        <div class="field-hint" id="stremioInstallStatus">
+          Stremio bloquea addons HTTP que no sean localhost (por eso <code>stremio://</code> falla en la TV).
+          Instalándolo en tu cuenta, el addon se sincroniza con la PC y la TV.
+          Las credenciales van directo a <code>api.strem.io</code>; este servidor no las recibe.
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Enlace <code>stremio://</code></label>
+        <div class="url-output">
+          <input type="text" id="installUrl" readonly>
+          <button id="copyBtn" class="btn btn-sm" style="flex-shrink:0">Copiar</button>
+        </div>
+        <div class="field-hint">
+          Solo funciona si el addon se publica por HTTPS (dominio o túnel). Con HTTP en la LAN,
+          Stremio lo rechaza aunque el servidor responda bien.
+        </div>
       </div>
     </div>
   </div>
@@ -410,6 +586,7 @@ select {
 <!-- Toast -->
 <div id="toast" class="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
 <script>
 const SERVER = window.location.origin;
 
@@ -420,6 +597,8 @@ async function checkTraktStatus() {
   const loginBtn = document.getElementById('traktLoginBtn');
   const refreshBtn = document.getElementById('traktRefreshBtn');
   const logoutBtn = document.getElementById('traktLogoutBtn');
+  const deviceBtn = document.getElementById('traktDeviceBtn');
+  const devicePanel = document.getElementById('devicePanel');
   const tokenInput = document.getElementById('accessToken');
 
   // Check URL params for code
@@ -440,6 +619,8 @@ async function checkTraktStatus() {
   if (savedToken && savedUser) {
     el.innerHTML = '<span class="dot on"></span> Conectado como ' + escapeHtml(savedUser);
     loginBtn.style.display = 'none';
+    deviceBtn.style.display = 'none';
+    devicePanel.style.display = 'none';
     refreshBtn.style.display = '';
     logoutBtn.style.display = '';
     userEl.textContent = '';
@@ -451,12 +632,14 @@ async function checkTraktStatus() {
     const r = await fetch(SERVER + '/auth/trakt/status?access_token=' + encodeURIComponent(tokenInput.value || ''));
     const data = await r.json();
     if (data.authenticated) {
-      const user = data.user?.username || data.user?.name || 'Usuario Trakt';
+      const user = data.username || data.user?.username || data.user?.name || 'Usuario Trakt';
       localStorage.setItem('trakt_access_token', data.access_token || tokenInput.value);
       localStorage.setItem('trakt_user', user);
       el.innerHTML = '<span class="dot on"></span> Conectado como ' + escapeHtml(user);
       tokenInput.value = data.access_token || tokenInput.value;
       loginBtn.style.display = 'none';
+      deviceBtn.style.display = 'none';
+      devicePanel.style.display = 'none';
       refreshBtn.style.display = '';
       logoutBtn.style.display = '';
       return tokenInput.value;
@@ -465,6 +648,7 @@ async function checkTraktStatus() {
 
   el.innerHTML = '<span class="dot off"></span> No conectado';
   loginBtn.style.display = '';
+  deviceBtn.style.display = '';
   refreshBtn.style.display = 'none';
   logoutBtn.style.display = 'none';
   return null;
@@ -474,6 +658,7 @@ document.getElementById('traktLogoutBtn').addEventListener('click', () => {
   localStorage.removeItem('trakt_access_token');
   localStorage.removeItem('trakt_user');
   document.getElementById('accessToken').value = '';
+  resetDevicePanel();
   checkTraktStatus();
   showToast('Sesión de Trakt cerrada');
 });
@@ -503,6 +688,105 @@ window.addEventListener('message', (e) => {
   }
 });
 
+// ─── Device Code Flow (recomendado para TV) ──────────────
+let devicePollTimer = null;
+let deviceSessionId = null;
+let deviceIntervalMs = 5000;
+
+function stopDevicePolling() {
+  if (devicePollTimer) {
+    clearInterval(devicePollTimer);
+    devicePollTimer = null;
+  }
+}
+
+function resetDevicePanel() {
+  stopDevicePolling();
+  deviceSessionId = null;
+  const panel = document.getElementById('devicePanel');
+  if (panel) panel.style.display = 'none';
+  const codeEl = document.getElementById('deviceCode');
+  if (codeEl) codeEl.textContent = '······';
+  const statusEl = document.getElementById('deviceStatus');
+  if (statusEl) statusEl.textContent = 'Esperando confirmación…';
+}
+
+function scheduleDevicePoll(intervalSeconds) {
+  stopDevicePolling();
+  deviceIntervalMs = Math.max(3, Number(intervalSeconds) || 5) * 1000;
+  devicePollTimer = setInterval(pollDeviceFlow, deviceIntervalMs);
+}
+
+async function startDeviceFlow() {
+  resetDevicePanel();
+  const panel = document.getElementById('devicePanel');
+  const statusEl = document.getElementById('deviceStatus');
+  panel.style.display = 'block';
+  statusEl.textContent = 'Solicitando código a Trakt…';
+
+  try {
+    const r = await fetch(SERVER + '/auth/trakt/device/start', { method: 'POST' });
+    const data = await r.json();
+    if (!r.ok || !data.userCode) {
+      statusEl.textContent = data.error || 'No se pudo iniciar el flujo.';
+      return;
+    }
+
+    deviceSessionId = data.sessionId;
+    document.getElementById('deviceCode').textContent = data.userCode;
+    const link = document.getElementById('deviceUrl');
+    link.href = data.verificationUrl;
+    link.textContent = data.verificationUrl.replace(/^https?:\/\//, '');
+    statusEl.textContent = 'Esperando que confirmes el código en Trakt…';
+    scheduleDevicePoll(data.interval);
+  } catch (e) {
+    statusEl.textContent = 'Error de red: ' + e.message;
+  }
+}
+
+async function pollDeviceFlow() {
+  if (!deviceSessionId) return;
+
+  try {
+    const r = await fetch(SERVER + '/auth/trakt/device/poll?session=' + encodeURIComponent(deviceSessionId));
+    const data = await r.json();
+
+    if (data.status === 'ok') {
+      resetDevicePanel();
+      localStorage.setItem('trakt_access_token', data.access_token);
+      localStorage.setItem('trakt_user', data.username || 'TraktUser');
+      document.getElementById('accessToken').value = data.access_token;
+      await checkTraktStatus();
+      showToast('Conectado a Trakt correctamente');
+      return;
+    }
+
+    if (data.status === 'pending') {
+      // Trakt puede pedir bajar la frecuencia (slow_down).
+      if (data.interval && Number(data.interval) * 1000 !== deviceIntervalMs) {
+        scheduleDevicePoll(data.interval);
+      }
+      return;
+    }
+
+    // denied / expired / error
+    stopDevicePolling();
+    deviceSessionId = null;
+    document.getElementById('deviceStatus').textContent = data.message || 'No se pudo conectar.';
+  } catch {
+    // Fallo de red transitorio: seguir intentando hasta que expire.
+  }
+}
+
+document.getElementById('traktDeviceBtn').addEventListener('click', startDeviceFlow);
+document.getElementById('deviceCancelBtn').addEventListener('click', resetDevicePanel);
+document.getElementById('deviceCopyBtn').addEventListener('click', () => {
+  const code = document.getElementById('deviceCode').textContent.trim();
+  navigator.clipboard.writeText(code)
+    .then(() => showToast('Código copiado'))
+    .catch(() => {});
+});
+
 // Load TMDB key from env (the server can provide it)
 async function loadDefaults() {
   try {
@@ -514,6 +798,52 @@ async function loadDefaults() {
   const saved = localStorage.getItem('tmdbKey');
   if (saved) document.getElementById('tmdbKey').value = saved;
 }
+
+// ─── Stream Order ─────────────────────────────────────────
+const STREAM_ORDER_DEFS = {
+  watched:          { icon: '✅', name: 'Marcar como Visto' },
+  unwatched:        { icon: '❌', name: 'Marcar como No Visto' },
+  season_watched:   { icon: '📅', name: 'Marcar Temp. Vista' },
+  series_watched:   { icon: '📺', name: 'Marcar Serie Vista' },
+  rating:           { icon: '⭐', name: 'Puntuar (2-10)' },
+  current_rating:   { icon: '⭐', name: 'Puntuación Actual' },
+  remove_rating:    { icon: '🗑️', name: 'Eliminar Puntuación' },
+  add_watchlist:    { icon: '📥', name: 'Agregar a Lista' },
+  remove_watchlist: { icon: '📤', name: 'Quitar de Lista' }
+};
+const DEFAULT_STREAM_ORDER = ['watched','season_watched','series_watched','unwatched','current_rating','remove_rating','rating','add_watchlist','remove_watchlist'];
+let streamOrder = [...DEFAULT_STREAM_ORDER];
+
+function renderStreamOrder() {
+  const list = document.getElementById('streamOrderList');
+  list.innerHTML = '';
+  streamOrder.forEach(key => {
+    const def = STREAM_ORDER_DEFS[key];
+    if (!def) return;
+    const li = document.createElement('li');
+    li.className = 'sortable-item';
+    li.dataset.key = key;
+    li.innerHTML = `<span class="drag-handle">⠿</span><span class="item-icon">${def.icon}</span><span class="item-name">${def.name}</span>`;
+    list.appendChild(li);
+  });
+
+  new Sortable(list, {
+    animation: 150,
+    handle: '.drag-handle',
+    ghostClass: 'sortable-ghost',
+    dragClass: 'sortable-drag',
+    onEnd: () => {
+      streamOrder = Array.from(list.querySelectorAll('.sortable-item')).map(el => el.dataset.key);
+      savePrefs();
+    }
+  });
+}
+
+document.getElementById('resetStreamOrder').addEventListener('click', () => {
+  streamOrder = [...DEFAULT_STREAM_ORDER];
+  renderStreamOrder();
+  savePrefs();
+});
 
 // ─── URL Generation ─────────────────────────────────────
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, function(m) {
@@ -552,11 +882,20 @@ function buildConfig() {
   // Catalogs — include all that are checked
   const catalogs = [];
   document.querySelectorAll('.cat-checkbox:checked').forEach(el => catalogs.push(el.dataset.id));
-  // If not all are checked, store the enabled list
   const totalCats = 10;
   if (catalogs.length < totalCats) {
     c.catalogs = catalogs;
   }
+
+  // Stream order
+  c.streamOrder = streamOrder;
+
+  // Trakt action toggles
+  c.enableRatings = document.getElementById('enableRatings').checked;
+  c.showCurrentRating = document.getElementById('showCurrentRating').checked;
+  c.enableRemoveRating = document.getElementById('enableRemoveRating').checked;
+  c.autoMarkPlayed = document.getElementById('autoMarkPlayed').checked;
+  c.keepLatestWatched = document.getElementById('keepLatestWatched').checked;
 
   return c;
 }
@@ -577,27 +916,36 @@ function showToast(msg, duration) {
   el._timer = setTimeout(() => el.classList.remove('show'), duration || 2500);
 }
 
-document.getElementById('generateBtn').addEventListener('click', () => {
-  const config = buildConfig();
+// ─── Instalación ───────────────────────────────────────
+// Stremio rechaza addons HTTP fuera de localhost. Por eso ofrecemos:
+//  1) instalar en la cuenta de Stremio (api.strem.io), que se sincroniza a TV/PC
+//  2) URL del manifest para probar
+//  3) enlace stremio:// (solo válido con HTTPS)
+let baseUrl = SERVER;
+let currentManifestUrl = '';
 
-  // Validate
-  if (!config.tmdbKey) {
-    showToast('La API Key de TMDB es requerida');
-    return;
-  }
+async function resolveBaseUrl() {
+  try {
+    const r = await fetch(SERVER + '/api/server-info', { cache: 'no-store' });
+    if (r.ok) {
+      const d = await r.json();
+      // Si hay HTTPS disponible, es la única dirección que Stremio acepta en la TV.
+      if (d.httpsUrl) baseUrl = String(d.httpsUrl).replace(/\/+$/, '');
+      else if (d.serverUrl) baseUrl = String(d.serverUrl).replace(/\/+$/, '');
+    }
+  } catch { /* usar el origen actual */ }
+  return baseUrl;
+}
 
-  const b64 = configToBase64(config);
-  const url = 'stremio://' + window.location.host + '/' + b64 + '/manifest.json';
+function isLoopbackBase() {
+  try {
+    const h = new URL(baseUrl).hostname;
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1';
+  } catch { return false; }
+}
 
-  const section = document.getElementById('urlSection');
-  section.style.display = 'block';
-  document.getElementById('installUrl').value = url;
-  document.getElementById('generateBtn').textContent = 'Regenerar URL';
-  showToast('URL generada');
-});
-
-document.getElementById('copyBtn').addEventListener('click', () => {
-  const input = document.getElementById('installUrl');
+function copyFrom(inputId) {
+  const input = document.getElementById(inputId);
   input.select();
   navigator.clipboard.writeText(input.value).then(() => {
     showToast('¡URL copiada!');
@@ -605,6 +953,164 @@ document.getElementById('copyBtn').addEventListener('click', () => {
     document.execCommand('copy');
     showToast('¡URL copiada!');
   });
+}
+
+document.getElementById('generateBtn').addEventListener('click', async () => {
+  const config = buildConfig();
+
+  if (!config.tmdbKey) {
+    showToast('La API Key de TMDB es requerida');
+    return;
+  }
+
+  await resolveBaseUrl();
+
+  const input = document.getElementById('baseUrlInput');
+  if (!input.value.trim()) input.value = baseUrl;
+  let chosen = input.value.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(chosen)) {
+    chosen = 'http://' + chosen;
+    input.value = chosen;
+  }
+  baseUrl = chosen;
+
+  const b64 = configToBase64(config);
+  const host = baseUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const manifestUrl = `${baseUrl}/${b64}/manifest.json`;
+  currentManifestUrl = manifestUrl;
+
+  const section = document.getElementById('urlSection');
+  section.style.display = 'block';
+  document.getElementById('manifestUrl').value = manifestUrl;
+  document.getElementById('installUrl').value = 'stremio://' + host + '/' + b64 + '/manifest.json';
+
+  const hint = document.getElementById('hostHint');
+  if (isLoopbackBase()) {
+    hint.innerHTML = '⚠️ Estás usando <code>' + baseUrl + '</code>. '
+      + 'La TV no puede usar localhost: usá la IP LAN (por ejemplo <code>http://192.168.100.13:3334</code>) '
+      + 'o una dirección HTTPS.';
+    hint.style.color = '#f0a04b';
+  } else if (baseUrl.startsWith('https://')) {
+    hint.innerHTML = '✅ Dirección HTTPS: el enlace <code>stremio://</code> va a funcionar en la TV.';
+    hint.style.color = 'var(--teal)';
+  } else {
+    hint.innerHTML = 'HTTP en la LAN: sirve para instalar desde la cuenta de Stremio, pero '
+      + 'el enlace <code>stremio://</code> lo rechaza el cliente.';
+    hint.style.color = '';
+  }
+
+  document.getElementById('generateBtn').textContent = 'Regenerar enlace';
+  showToast('Enlace generado');
+});
+
+document.getElementById('copyBtn').addEventListener('click', () => copyFrom('installUrl'));
+document.getElementById('copyManifestBtn').addEventListener('click', () => copyFrom('manifestUrl'));
+
+// Login + colección de addons de Stremio (endpoints públicos usados por el cliente web)
+async function stremioLogin(email, password) {
+  const r = await fetch('https://api.strem.io/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, type: 'Login' })
+  });
+  const data = await r.json().catch(() => ({}));
+  const authKey = data?.result?.authKey;
+  if (!authKey) {
+    throw new Error(data?.error?.message || data?.error || 'No se pudo iniciar sesión en Stremio');
+  }
+  return authKey;
+}
+
+async function stremioGetAddons(authKey) {
+  const r = await fetch('https://api.strem.io/api/addonCollectionGet', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'AddonCollectionGet', authKey, update: true })
+  });
+  const data = await r.json().catch(() => ({}));
+  const addons = data?.result?.addons;
+  if (!Array.isArray(addons)) {
+    throw new Error(data?.error?.message || 'No se pudo leer la colección de addons (¿credenciales?)');
+  }
+  return addons;
+}
+
+async function stremioSetAddons(authKey, addons) {
+  const r = await fetch('https://api.strem.io/api/addonCollectionSet', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'AddonCollectionSet', authKey, addons })
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data?.error) {
+    throw new Error(data?.error?.message || 'Stremio rechazó la instalación');
+  }
+  return data;
+}
+
+document.getElementById('stremioInstallBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('stremioInstallBtn');
+  const status = document.getElementById('stremioInstallStatus');
+  const email = document.getElementById('stremioEmail').value.trim();
+  const password = document.getElementById('stremioPassword').value;
+
+  if (!currentManifestUrl) {
+    showToast('Primero generá el enlace');
+    return;
+  }
+  if (!email || !password) {
+    status.textContent = 'Completá email y contraseña de Stremio.';
+    status.style.color = '#f0a04b';
+    return;
+  }
+
+  btn.disabled = true;
+  const original = btn.textContent;
+  btn.textContent = 'Instalando…';
+  status.style.color = '';
+  status.textContent = 'Iniciando sesión en Stremio…';
+
+  try {
+    const authKey = await stremioLogin(email, password);
+
+    status.textContent = 'Leyendo tu colección de addons…';
+    const existing = await stremioGetAddons(authKey);
+
+    status.textContent = 'Descargando manifest…';
+    const mRes = await fetch(currentManifestUrl, { cache: 'no-store' });
+    if (!mRes.ok) throw new Error('El manifest no respondió: HTTP ' + mRes.status);
+    const manifest = await mRes.json();
+
+    const transportUrl = currentManifestUrl;
+    const entry = {
+      transportUrl,
+      transportName: '',
+      flags: { official: false, protected: false },
+      manifest
+    };
+    // Sacar versiones viejas del mismo addon (p. ej. la instalada por localhost).
+    const others = existing.filter(a => {
+      if (!a) return false;
+      if (a.transportUrl === transportUrl) return false;
+      const id = a.manifest && a.manifest.id;
+      return !(typeof id === 'string' && id.startsWith('com.homeserver.stremio'));
+    });
+    const updated = [entry, ...others];
+
+    status.textContent = 'Guardando en tu cuenta…';
+    await stremioSetAddons(authKey, updated);
+
+    document.getElementById('stremioPassword').value = '';
+    status.style.color = 'var(--teal)';
+    status.textContent = '✅ Instalado. Abrí o reiniciá Stremio en la PC y en la TV (misma cuenta) para verlo.';
+    showToast('Addon instalado en tu cuenta de Stremio');
+  } catch (err) {
+    status.style.color = '#f06f6f';
+    status.textContent = '❌ ' + (err.message || 'Error inesperado');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
+  }
 });
 
 // Toggle all catalogs
@@ -633,13 +1139,17 @@ function handleCallback() {
         localStorage.setItem('trakt_user', username || 'TraktUser');
         document.getElementById('accessToken').value = token;
 
-        // If in popup, notify opener and close
+        // If in popup, notify opener and close.
+        // targetOrigin '*' is required because the popup may be served from
+        // localhost (OAuth callback, loopback) while the opener page was opened
+        // from the LAN IP (e.g. http://192.168.100.13:3334). Using the popup's
+        // own origin would silently drop the message in that case.
         if (window.opener) {
           window.opener.postMessage({
             type: 'trakt-auth',
             access_token: token,
             user: username || 'TraktUser'
-          }, window.location.origin);
+          }, '*');
           window.close();
         }
       }
@@ -667,18 +1177,27 @@ try {
     if (c.rpdbKey) document.getElementById('rpdbKey').value = c.rpdbKey;
     if (c.fanartKey) document.getElementById('fanartKey').value = c.fanartKey;
     if (c.aiostreamsConfig && c.aiostreamsB64) {
-      // Rebuild the AIOStreams URL from saved UUID + config
       document.getElementById('aiostreamsUrl').value = `http://homeserver:3338/stremio/${c.aiostreamsConfig}/${c.aiostreamsB64}/manifest.json`;
     }
     if (c.useComet === false) document.getElementById('useComet').checked = false;
     if (c.useMediafusion === false) document.getElementById('useMediafusion').checked = false;
+    if (c.enableRatings === false) document.getElementById('enableRatings').checked = false;
+    if (c.showCurrentRating === true) document.getElementById('showCurrentRating').checked = true;
+    if (c.enableRemoveRating === false) document.getElementById('enableRemoveRating').checked = false;
+    if (c.autoMarkPlayed === false) document.getElementById('autoMarkPlayed').checked = false;
+    if (c.keepLatestWatched === true) document.getElementById('keepLatestWatched').checked = true;
     if (c.catalogs) {
       document.querySelectorAll('.cat-checkbox').forEach(cb => {
         cb.checked = c.catalogs.includes(cb.dataset.id);
       });
     }
+    if (c.streamOrder && c.streamOrder.length > 0) {
+      streamOrder = c.streamOrder;
+    }
   }
 } catch {}
+
+renderStreamOrder();
 
 // Save preferences on change
 function savePrefs() {

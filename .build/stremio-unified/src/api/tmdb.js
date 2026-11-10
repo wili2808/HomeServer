@@ -21,6 +21,12 @@ export async function findByImdb(imdbId, apiKey) {
   return tmdbFetch(`${TMDB_API}/find/${imdbId}?external_source=imdb_id&api_key=${key}`);
 }
 
+export async function getExternalIds(tmdbId, type = 'tv', apiKey) {
+  const key = apiKey || getTmdbKey();
+  if (!key || !tmdbId) return null;
+  return tmdbFetch(`${TMDB_API}/${type}/${tmdbId}/external_ids?api_key=${key}`);
+}
+
 export async function getMovieByTmdbId(tmdbId, apiKey, language = 'es') {
   const key = apiKey || getTmdbKey();
   if (!key) return null;

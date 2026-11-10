@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import { getCached } from '../middleware/cache.js';
+import { buildActions } from './trakt-sync.js';
 
 const router = Router();
 
 const AIOSTREAMS_BASE = process.env.AIOSTREAMS_URL || 'http://localhost:3338';
 const COMET_BASE = process.env.COMET_URL || 'http://localhost:3336';
 const MF_BASE = process.env.MEDIAFUSION_URL || 'http://localhost:3337';
+const SERVER_URL = process.env.SERVER_URL || `http://localhost:${parseInt(process.env.PORT || '3334', 10)}`;
 
 const STREAM_CACHE_TTL = 10 * 60;
 const SOURCE_TIMEOUT = 15000;
@@ -76,24 +78,34 @@ async function queryFallback(config, type, id, signal) {
   return all;
 }
 
-async function fetchStreams(config, type, id) {
+async function runWithTimeout(fn, timeoutMs) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SOURCE_TIMEOUT);
-
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    // 1) Query AIOStreams first (primary)
-    const aiostreams = await queryAiostreams(config, type, id, controller.signal);
-
-    if (aiostreams.streams.length > 0) {
-      return aiostreams.streams;
-    }
-
-    // 2) Fallback to Comet/MF if AIOStreams returned nothing
-    const fallback = await queryFallback(config, type, id, controller.signal);
-    return deduplicate(fallback);
+    return await fn(controller.signal);
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchStreams(config, type, id) {
+  // 1) Query AIOStreams first (primary). Each phase gets its own timeout so a
+  //    slow AIOStreams response cannot consume the fallback budget.
+  const aiostreams = await runWithTimeout(
+    signal => queryAiostreams(config, type, id, signal),
+    SOURCE_TIMEOUT
+  );
+
+  if (aiostreams.streams.length > 0) {
+    return aiostreams.streams;
+  }
+
+  // 2) Fallback to Comet/MF if AIOStreams returned nothing
+  const fallback = await runWithTimeout(
+    signal => queryFallback(config, type, id, signal),
+    SOURCE_TIMEOUT
+  );
+  return deduplicate(fallback);
 }
 
 // Unconfigured (public) — AIOStreams only
@@ -108,17 +120,24 @@ router.get('/stream/:type/:id.json', async (req, res) => {
   res.json({ streams });
 });
 
-// Configured stream (AIOStreams primary, Comet/MF fallback)
+// Configured stream (AIOStreams primary, Comet/MF fallback + Trakt actions)
 router.get('/:config/stream/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
   const config = decodeConfig(req.params.config);
-  const cacheKey = `stream_${config.aiostreamsConfig || ''}_${config.aiostreamsB64 || ''}_${type}_${id}`;
+  const cacheKey = `stream_${config.aiostreamsConfig || ''}_${config.aiostreamsB64 || ''}_${config.useComet !== false}_${config.useMediafusion !== false}_${config.cometUrl || ''}_${config.mediafusionUrl || ''}_${type}_${id}`;
 
-  const streams = await getCached(cacheKey, STREAM_CACHE_TTL, () =>
+  const videoStreams = await getCached(cacheKey, STREAM_CACHE_TTL, () =>
     fetchStreams(config, type, id)
   );
 
-  res.json({ streams });
+  // Inject server URL and raw config for action URL building
+  config._serverUrl = SERVER_URL;
+  config._configB64 = req.params.config;
+
+  // Add Trakt action streams if user has an access token
+  const actionStreams = config.access_token ? await buildActions(config, type, id) : [];
+
+  res.json({ streams: [...videoStreams, ...actionStreams] });
 });
 
 export default router;

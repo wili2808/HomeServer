@@ -80,6 +80,13 @@ router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => 
     return res.status(400).json({ error: 'TRAKT_CLIENT_ID not configured' });
   }
 
+  // These catalogs need a Trakt access token. Return an empty list instead of
+  // a 500 so Stremio degrades gracefully when the user is not authenticated.
+  const requiresAuth = /^(watchlist|recommendations|watched)_/.test(rawId);
+  if (requiresAuth && !config.access_token) {
+    return res.json({ metas: [] });
+  }
+
   const FETCHERS = buildFetchers(clientId);
   const fetcher = FETCHERS[rawId];
   if (!fetcher) {
@@ -90,7 +97,11 @@ router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => 
 
   try {
     const items = await fetcher(config, page);
-    const paginated = items.slice(0, limit);
+    // Trending/popular are paginated server-side by the Trakt page param.
+    // Watchlist/recommendations/watched return the full list, so paginate here.
+    const paginated = requiresAuth
+      ? items.slice(skip, skip + limit)
+      : items.slice(0, limit);
 
     const metas = (await Promise.all(
       paginated.map(async (item) => {

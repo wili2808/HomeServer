@@ -46,6 +46,10 @@
         icon: stremio
         href: http://192.168.100.13:3337
         description: Streams con catálogo integrado
+    - HomeServer Unified:
+        icon: stremio
+        href: http://192.168.100.13:3334
+        description: Addon unificado (catálogos, metadata y streams)
 
 - Monitorización:
     - Watchtower:

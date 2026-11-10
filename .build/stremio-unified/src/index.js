@@ -1,6 +1,8 @@
 import express from 'express';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { readFileSync, existsSync } from 'fs';
+import https from 'https';
 import cors from 'cors';
 import 'dotenv/config';
 
@@ -11,6 +13,7 @@ import traktAuthRouter from './auth/trakt.js';
 import catalogRouter from './routes/catalog.js';
 import metaRouter from './routes/meta.js';
 import streamRouter from './routes/stream.js';
+import traktSyncRouter from './routes/trakt-sync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -18,6 +21,28 @@ const __dirname = dirname(__filename);
 const app = express();
 const PORT = parseInt(process.env.PORT || '3334', 10);
 const SERVER_URL = process.env.SERVER_URL || `http://localhost:${PORT}`;
+
+// HTTPS opcional. Stremio exige HTTPS para addons que no sean localhost, así que
+// con esto la TV puede instalar el addon directo (sin pasar por la cuenta).
+const HTTPS_PORT = process.env.HTTPS_PORT ? parseInt(process.env.HTTPS_PORT, 10) : null;
+const TLS_CERT = process.env.TLS_CERT || '';
+const TLS_KEY = process.env.TLS_KEY || '';
+const HTTPS_URL = process.env.PUBLIC_HTTPS_URL
+  || (HTTPS_PORT ? `https://localhost:${HTTPS_PORT}` : null);
+
+function loadTls() {
+  if (!HTTPS_PORT || !TLS_CERT || !TLS_KEY) return null;
+  if (!existsSync(TLS_CERT) || !existsSync(TLS_KEY)) {
+    console.warn(`[HTTPS] Faltan los archivos TLS (${TLS_CERT} / ${TLS_KEY}) — HTTPS deshabilitado`);
+    return null;
+  }
+  try {
+    return { key: readFileSync(TLS_KEY), cert: readFileSync(TLS_CERT) };
+  } catch (err) {
+    console.warn(`[HTTPS] No se pudo leer el certificado: ${err.message}`);
+    return null;
+  }
+}
 
 // ─── Middleware ────────────────────────────────────────
 app.use(cors());
@@ -52,12 +77,26 @@ app.get('/health', async (req, res) => {
   res.status(healthy ? 200 : 503).json(checks);
 });
 
+// Info para /configure: la página necesita la URL LAN aunque se abra por localhost.
+app.get('/api/server-info', (req, res) => {
+  res.json({ serverUrl: SERVER_URL, port: PORT, httpsUrl: HTTPS_URL, httpsPort: HTTPS_PORT });
+});
+
+function requestBase(req) {
+  // Usa el origen real de la petición (http o https) para los enlaces internos.
+  try {
+    return `${req.protocol}://${req.get('host')}`;
+  } catch {
+    return SERVER_URL;
+  }
+}
+
 app.get('/manifest.json', (req, res) => {
-  res.json(createManifest(SERVER_URL));
+  res.json(createManifest(requestBase(req)));
 });
 
 app.get('/:config/manifest.json', (req, res) => {
-  res.json(createConfiguredManifest(SERVER_URL, req.params.config));
+  res.json(createConfiguredManifest(requestBase(req), req.params.config));
 });
 
 app.get('/configure', (req, res) => {
@@ -84,6 +123,9 @@ app.use(metaRouter);
 // ─── Stream ───────────────────────────────────────────
 app.use(streamRouter);
 
+// ─── Trakt Actions ────────────────────────────────────
+app.use(traktSyncRouter);
+
 // ─── Error Handler ────────────────────────────────────
 app.use((err, req, res, _next) => {
   console.error(`[ERROR] ${err.message}`);
@@ -108,6 +150,15 @@ async function start() {
       console.warn('[TRAKT] TRAKT_CLIENT_ID not set — OAuth disabled');
     }
   });
+
+  const tls = loadTls();
+  if (tls) {
+    https.createServer(tls, app).listen(HTTPS_PORT, '0.0.0.0', () => {
+      console.log(`🔒 HTTPS ${HTTPS_URL} (puerto ${HTTPS_PORT})`);
+    }).on('error', err => {
+      console.error(`[HTTPS] No se pudo escuchar en :${HTTPS_PORT} — ${err.message}`);
+    });
+  }
 }
 
 start().catch(err => {

@@ -1,10 +1,44 @@
 # HomeServer - Backup completo
-# Respaldos: configs/ + PostgreSQL dumps + Docker volume metadata
+# Respaldos: configs/ + .env + PostgreSQL dumps
 # Uso: .\scripts\backup.ps1
+
+param(
+    [string]$Root = ""
+)
+
+if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
+Set-Location $Root
 
 $date = Get-Date -Format "yyyyMMdd-HHmmss"
 $backupDir = ".\backups"
 $tmpDir = ".\tmp\backup-$date"
+
+# Usa el CLI de Docker nativo si existe; si no, delega en WSL.
+function Invoke-Docker {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$DockerArgs)
+    if (Get-Command docker -ErrorAction SilentlyContinue) {
+        & docker @DockerArgs
+    } else {
+        & wsl docker @DockerArgs
+    }
+}
+
+function Save-DockerDump {
+    param(
+        [string]$Container,
+        [string]$User,
+        [string]$Database,
+        [string]$FilePath
+    )
+    $dump = Invoke-Docker exec $Container pg_dump -U $User $Database 2>$null
+    if ($LASTEXITCODE -eq 0 -and $dump) {
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($FilePath, ($dump -join "`n"), $utf8NoBom)
+        Write-Host "  OK $Container" -ForegroundColor Green
+    } else {
+        Write-Host "  WARN ${Container}: no disponible (el contenedor no corre?)" -ForegroundColor DarkYellow
+    }
+}
 
 if (-not (Test-Path $backupDir)) {
     New-Item -ItemType Directory -Path $backupDir | Out-Null
@@ -16,35 +50,27 @@ if (-not (Test-Path $tmpDir)) {
 
 Write-Host "=== HomeServer Backup ($date) ===" -ForegroundColor Cyan
 
-# 1. Configs y scripts
-Write-Host "[1/4] Copiando configuraciones..." -ForegroundColor Yellow
+# 1. Configs, scripts y variables de entorno
+Write-Host "[1/5] Copiando configuraciones..." -ForegroundColor Yellow
 Copy-Item -Recurse -Path ".\configs" -Destination "$tmpDir\" -Exclude "logs"
 Copy-Item -Recurse -Path ".\scripts" -Destination "$tmpDir\"
-Copy-Item "\.env" -Destination "$tmpDir\.env.backup" -ErrorAction SilentlyContinue
+Copy-Item ".\.env" -Destination "$tmpDir\.env.backup" -ErrorAction SilentlyContinue
+Copy-Item ".\.env.unified" -Destination "$tmpDir\.env.unified.backup" -ErrorAction SilentlyContinue
+Copy-Item ".\compose\.env" -Destination "$tmpDir\compose.env.backup" -ErrorAction SilentlyContinue
 Copy-Item ".\docker-compose.yml" -Destination "$tmpDir\"
 
-# 2. Dump PostgreSQL - catalog-db
-Write-Host "[2/4] Respaldando PostgreSQL: catalog-db..." -ForegroundColor Yellow
-$catalogDump = docker exec catalog-db pg_dump -U trakt trakt_catalog 2>$null
-if ($LASTEXITCODE -eq 0 -and $catalogDump) {
-    $catalogDump | Out-File -FilePath "$tmpDir\catalog-db.sql" -Encoding utf8
-    Write-Host "  ✓ catalog-db" -ForegroundColor Green
-} else {
-    Write-Host "  ⚠ catalog-db: no disponible (el contenedor no corre?)" -ForegroundColor DarkYellow
-}
+# 2-4. Dumps PostgreSQL
+Write-Host "[2/5] Respaldando PostgreSQL: catalog-db..." -ForegroundColor Yellow
+Save-DockerDump -Container "catalog-db" -User "trakt" -Database "trakt_catalog" -FilePath "$tmpDir\catalog-db.sql"
 
-# 3. Dump PostgreSQL - mediafusion-db
-Write-Host "[3/4] Respaldando PostgreSQL: mediafusion-db..." -ForegroundColor Yellow
-$mfDump = docker exec mediafusion-db pg_dump -U mediafusion mediafusion 2>$null
-if ($LASTEXITCODE -eq 0 -and $mfDump) {
-    $mfDump | Out-File -FilePath "$tmpDir\mediafusion-db.sql" -Encoding utf8
-    Write-Host "  ✓ mediafusion-db" -ForegroundColor Green
-} else {
-    Write-Host "  ⚠ mediafusion-db: no disponible" -ForegroundColor DarkYellow
-}
+Write-Host "[3/5] Respaldando PostgreSQL: mediafusion-db..." -ForegroundColor Yellow
+Save-DockerDump -Container "mediafusion-db" -User "mediafusion" -Database "mediafusion" -FilePath "$tmpDir\mediafusion-db.sql"
 
-# 4. Empaquetar
-Write-Host "[4/4] Empaquetando backup..." -ForegroundColor Yellow
+Write-Host "[4/5] Respaldando PostgreSQL: comet-db..." -ForegroundColor Yellow
+Save-DockerDump -Container "comet-db" -User "comet" -Database "comet" -FilePath "$tmpDir\comet-db.sql"
+
+# 5. Empaquetar
+Write-Host "[5/5] Empaquetando backup..." -ForegroundColor Yellow
 $backupFile = "$backupDir\homeserver-backup-$date.tar.gz"
 if (Get-Command tar -ErrorAction SilentlyContinue) {
     tar -czf $backupFile -C ".\tmp" "backup-$date"
@@ -57,5 +83,5 @@ if (Get-Command tar -ErrorAction SilentlyContinue) {
 Remove-Item -Recurse -Force "$tmpDir" -ErrorAction SilentlyContinue
 
 Write-Host ""
-Write-Host "✓ Backup completado: $backupFile" -ForegroundColor Green
-Write-Host "  Tamaño: $((Get-Item $backupFile).Length / 1MB) MB"
+Write-Host "OK Backup completado: $backupFile" -ForegroundColor Green
+Write-Host "  Tamano: $([math]::Round((Get-Item $backupFile).Length / 1MB, 2)) MB"

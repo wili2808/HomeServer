@@ -4,6 +4,7 @@
 .env.prod
 .env.production
 .env.unified
+*.restore
 
 # Pero NO ignorar .env.example
 !.env.example

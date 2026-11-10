@@ -1,0 +1,921 @@
+# Guía completa del HomeServer
+
+> Última revisión: 2026-11-09
+> Entorno: Windows 11 + WSL2 (Ubuntu) + Docker Engine + addon unificado en Node.
+
+---
+
+## 1. Qué hace este servidor
+
+HomeServer es una infraestructura multimedia autoalojada para **Stremio + Trakt + Real-Debrid**.
+No descarga películas: agrega torrents, verifica la caché en Real-Debrid y sirve streams,
+catálogos y metadata a los clientes de Stremio.
+
+Tiene cuatro capas:
+
+| Capa | Qué aporta |
+|---|---|
+| Infraestructura | Portainer, Caddy, red Docker `homeserver` |
+| Streams | Comet, MediaFusion, AIOStreams |
+| Metadata y catálogos | AIOMetadata, trakt-catalog, trakt-sync |
+| Gestión | Homepage, Uptime Kuma, Watchtower, addon unificado |
+
+El addon **stremio-unified** (`:3334`) es un *facade*: expone un único manifiesto a Stremio
+y por dentro consulta catálogos de Trakt, metadata de TMDB y streams de AIOStreams/Comet/MediaFusion.
+
+---
+
+## 2. Servicios y puertos
+
+### Contenedores Docker
+
+| Servicio | Contenedor | URL desde Windows | URL desde LAN/TV | Puerto host → contenedor |
+|---|---|---|---|---|
+| Portainer | `portainer` | http://localhost:9000 | http://IP_LAN:9000 | 9000 → 9000 |
+| Homepage | `homepage` | http://localhost:3000 | http://IP_LAN:3000 | 3000 → 3000 |
+| Uptime Kuma | `uptime-kuma` | http://localhost:3001 | http://IP_LAN:3001 | 3001 → 3001 |
+| Caddy | `caddy` | http://localhost:8080 | http://IP_LAN:8080 | 8080 → 80 |
+| trakt-sync | `trakt-sync` | http://localhost:3333 | http://IP_LAN:3333 | 3333 → 7000 |
+| trakt-catalog | `trakt-catalog` | http://localhost:3335 | http://IP_LAN:3335 | 3335 → 7000 |
+| Comet | `comet` | http://localhost:3336 | http://IP_LAN:3336 | 3336 → 8000 |
+| MediaFusion | `mediafusion` | http://localhost:3337 | http://IP_LAN:3337 | 3337 → 8000 |
+| AIOMetadata | `aiometadata` | http://localhost:3232 | http://IP_LAN:3232 | 3232 → 3232 |
+| AIOStreams | `aiostreams` | http://localhost:3338 | http://IP_LAN:3338 | 3338 → 3000 |
+| Cloudflare Tunnel | — | desactivado | — | — |
+
+### Addon unificado (no es un contenedor)
+
+| Servicio | URL | Cómo corre |
+|---|---|---|
+| stremio-unified | http://localhost:3334 | Proceso Node en Windows (`start-homeserver.bat`). Escucha en `0.0.0.0:3334`, por lo que la LAN accede directo; solo requiere regla de firewall (no portproxy). |
+
+### Bases de datos y cachés
+
+| Contenedor | Imagen | Para qué |
+|---|---|---|
+| `catalog-db` | PostgreSQL 16 | trakt-catalog |
+| `catalog-cache` | Redis 7 | trakt-catalog |
+| `comet-db` | PostgreSQL 17 | Comet |
+| `mediafusion-db` | PostgreSQL 17 | MediaFusion |
+| `mediafusion-cache` | Redis 7 | MediaFusion |
+| `aiometadata-redis` | Redis 7 | AIOMetadata |
+| `comet-db-data`, `mediafusion-db-data` | volúmenes externos | Datos persistentes |
+| `aiostreams-data` | volumen Docker | Config de AIOStreams |
+
+> `IP_LAN` en este repo es `192.168.100.13`. Si tu PC cambia de IP, actualizá
+> `.env` (`HOST_IP`), `compose/.env`, `compose/media.yml` (`HOST_URL`, `BASE_URL`),
+> `compose/metadata.yml` (`HOST_NAME`), `compose/trakt-sync.yml` (`SERVER_URL`),
+> `compose/catalog.yml` (`BASE_URL`), `configs/homepage/services.yaml` y `configs/caddy/Caddyfile`.
+
+---
+
+## 3. Estructura del proyecto
+
+```
+HomeServer/
+├── docker-compose.yml          # Wrapper que incluye compose/docker-compose.yml
+├── compose/
+│   ├── docker-compose.yml      # Orquestador (include de los stacks)
+│   ├── infrastructure.yml      # Portainer, Caddy, Cloudflare
+│   ├── media.yml               # Comet, MediaFusion, AIOStreams + DBs
+│   ├── metadata.yml            # AIOMetadata + Redis
+│   ├── monitoring.yml          # Watchtower, Uptime Kuma
+│   ├── development.yml         # Homepage
+│   ├── trakt-sync.yml          # Build de .build/trakt-sync
+│   ├── catalog.yml             # Build de .build/trakt-catalog
+│   └── dns.yml                 # DNS opcional (no incluido por defecto)
+├── .build/
+│   ├── stremio-unified/        # Addon unificado (Node/Express)
+│   ├── trakt-sync/             # Fuente del addon Trakt Sync
+│   ├── trakt-catalog/           # Overrides del addon Trakt Catalog
+│   └── dns-server/             # DNS en Python (resuelve "homeserver")
+├── configs/
+│   ├── caddy/Caddyfile         # Rutas del reverse proxy
+│   └── homepage/               # Dashboard
+├── scripts/
+│   ├── start/portproxy/backup/restore
+│   └── dev-unified.ps1         # Desarrollo del addon unificado
+├── data/                       # Datos persistentes (gitignored)
+├── backups/                    # Backups (gitignored)
+├── .env                        # Secretos para scripts (gitignored)
+├── .env.unified                # Entorno del addon unificado (gitignored)
+└── compose/.env                # Secretos que lee Docker Compose (gitignored)
+```
+
+---
+
+## 4. Primera puesta en marcha
+
+### 4.1 Requisitos
+
+- Windows 11 con WSL2 y Ubuntu instalado.
+- Docker Engine dentro de WSL (no Docker Desktop).
+- Node.js 18+ en Windows (para el addon unificado).
+- Git.
+
+Verificar:
+
+```powershell
+wsl --status
+wsl -u root service docker start
+wsl docker version
+node --version
+```
+
+### 4.2 Variables de entorno
+
+Hay **tres** archivos y cada uno tiene su función:
+
+| Archivo | Lo usa | Contenido |
+|---|---|---|
+| `.env` | Scripts y referencia | API keys, contraseñas, IP |
+| `compose/.env` | Docker Compose | Copia de `.env` (Compose busca `.env` junto al compose) |
+| `.env.unified` | Addon unificado | `PORT`, `SERVER_URL`, Trakt, TMDB, URLs de addons |
+
+Primera vez:
+
+```powershell
+cd D:\HomeServer
+Copy-Item .env.example .env            # editar con tus claves
+Copy-Item .env.unified.example .env.unified   # editar con tus claves
+Copy-Item .env compose\.env
+```
+
+Cada vez que cambies `.env`, sincronizalo con Compose:
+
+```powershell
+Copy-Item .env compose\.env
+```
+
+Variables mínimas para que todo funcione:
+
+- `REAL_DEBRID_API_KEY`
+- `TMDB_API_KEY`
+- `TRAKT_CATALOG_CLIENT_ID` / `TRAKT_CATALOG_CLIENT_SECRET`
+- `COMET_DB_PASSWORD`
+- `AIOSTREAMS_SECRET_KEY` (64 caracteres hex)
+- `MEDIAFUSION_API_PASSWORD` / `MEDIAFUSION_SECRET_KEY`
+
+En `.env.unified`:
+
+- `TRAKT_CLIENT_ID` / `TRAKT_CLIENT_SECRET`
+- `TMDB_API_KEY`
+- `SERVER_URL` (IP LAN: a dónde vuelve el navegador tras el login y host de la URL de instalación)
+- `TRAKT_REDIRECT_URI` (loopback: `http://localhost:3334/auth/trakt/callback`)
+
+### 4.3 Crear red y volúmenes (solo la primera vez)
+
+```powershell
+wsl docker network create homeserver
+wsl docker volume create homeserver_comet-db-data
+wsl docker volume create homeserver_mediafusion-db-data
+```
+
+Sin esto, `docker compose up` falla porque `media.yml` declara esos volúmenes como `external: true`.
+
+### 4.4 Arrancar todo
+
+**Opción rápida (recomendada):**
+
+```powershell
+D:\HomeServer\start-homeserver.bat
+```
+
+El script se auto-eleva a administrador y hace:
+
+1. `wsl -u root service docker start`
+2. Elimina contenedores viejos y ejecuta `docker compose up -d`
+3. Configura `portproxy` para acceder desde la LAN
+4. Arranca el addon unificado en `:3334`
+
+**Opción manual:**
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml up -d --build"
+```
+
+La primera vez tarda porque construye `trakt-sync` y `trakt-catalog`.
+
+### 4.5 Firewall (una vez, como administrador)
+
+```powershell
+D:\HomeServer\scripts\firewall-rules.bat
+```
+
+Abre los puertos `3000 3001 3232 3333 3334 3335 3336 3337 3338 8080 9000`.
+Sin esto la TV no puede conectarse aunque `portproxy` esté configurado.
+
+### 4.6 Addon unificado
+
+El `start-homeserver.bat` ya lo arranca oculto y deja logs en:
+
+```
+data\unified\unified.out.log
+data\unified\unified.err.log
+```
+
+Para desarrollo con hot-reload:
+
+```powershell
+D:\HomeServer\scripts\dev-unified.ps1
+```
+
+Para probarlo manualmente:
+
+```powershell
+cd D:\HomeServer\.build\stremio-unified
+node src/index.js
+```
+
+> El código usa `dotenv/config`, que carga `.env`, no `.env.unified`.
+> Para ejecución manual exportá las variables o usá `dev-unified.ps1`.
+
+---
+
+## 5. Arranque diario, parada y logs
+
+### Arrancar
+
+```powershell
+wsl -u root service docker start
+D:\HomeServer\start-homeserver.bat
+```
+
+### Parar
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml down"
+```
+
+El addon unificado se detiene con:
+
+```powershell
+Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force
+```
+
+### Reiniciar un solo servicio
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml up -d --force-recreate comet"
+```
+
+### Ver estado
+
+```powershell
+wsl docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+wsl docker compose -f compose/docker-compose.yml ps
+```
+
+### Logs
+
+```powershell
+wsl docker logs -f comet
+wsl docker logs -f mediafusion
+wsl docker logs -f trakt-catalog
+wsl docker logs -f aiostreams
+wsl docker logs -f caddy
+```
+
+Todos a la vez:
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml logs -f --tail=100"
+```
+
+Addon unificado:
+
+```powershell
+Get-Content D:\HomeServer\data\unified\unified.out.log -Tail 50 -Wait
+Get-Content D:\HomeServer\data\unified\unified.err.log -Tail 50
+```
+
+---
+
+## 6. Dónde ver todo
+
+### 6.1 Dashboard (Homepage)
+
+```
+http://localhost:3000
+```
+
+Agrupa todos los servicios con enlaces, iconos y widgets de CPU/RAM/disco.
+Los enlaces están en `configs/homepage/services.yaml`. Si agregás un servicio, editalo ahí.
+
+### 6.2 Portainer (gestión de contenedores)
+
+```
+http://localhost:9000
+```
+
+Desde acá podés ver logs, reiniciar, inspeccionar variables y volúmenes.
+La contraseña inicial sale de `PORTAINER_ADMIN_PASSWORD`.
+
+### 6.3 Uptime Kuma (monitoreo)
+
+```
+http://localhost:3001
+```
+
+Monitores recomendados (usar nombres de contenedor, no localhost):
+
+| Monitor | URL |
+|---|---|
+| Comet | `http://comet:8000/health` |
+| MediaFusion | `http://mediafusion:8000/health` |
+| AIOMetadata | `http://aiometadata:3232/health` |
+| trakt-catalog | `http://trakt-catalog:7000/manifest.json` |
+| trakt-sync | `http://trakt-sync:7000/health` |
+| AIOStreams | `http://aiostreams:3000/manifest.json` |
+| HomeServer Unified | `http://192.168.100.13:3334/health` |
+
+### 6.4 Addons en Stremio
+
+| Addon | Página de configuración | Manifiesto |
+|---|---|---|
+| HomeServer Unified | `http://IP_LAN:3334/configure` | `http://IP_LAN:3334/manifest.json` |
+| trakt-sync | `http://IP_LAN:3333/configure` | `http://IP_LAN:3333/manifest.json` |
+| trakt-catalog | `http://IP_LAN:3335/configure` | `http://IP_LAN:3335/manifest.json` |
+| Comet | `http://IP_LAN:3336/configure` | `http://IP_LAN:3336/manifest.json` |
+| MediaFusion | `http://IP_LAN:3337/configure` | `http://IP_LAN:3337/manifest.json` |
+| AIOMetadata | `http://IP_LAN:3232/configure` | `http://IP_LAN:3232/manifest.json` |
+| AIOStreams | `http://IP_LAN:3338/` | `http://IP_LAN:3338/manifest.json` |
+
+### 6.5 Caddy
+
+```
+http://localhost:8080
+```
+
+Rutas útiles:
+
+| Ruta | Destino |
+|---|---|
+| `/app/*` | Frontend parcheado de MediaFusion |
+| `/comet/*` | Comet |
+| `/catalog/*` | trakt-catalog |
+| `/trakt/*` | trakt-sync |
+| `/metadata/*` | AIOMetadata |
+| `/aiostreams/*` | AIOStreams |
+| `/homepage/*` | Homepage |
+| `/uptime/*` | Uptime Kuma |
+| `/portainer/*` | Portainer |
+| `/*` | MediaFusion (catch-all) |
+
+> Las rutas por *subpath* no funcionan bien como addons de Stremio.
+> Para eso hacen falta subdominios y un dominio real.
+
+---
+
+## 7. Configurar Stremio
+
+### 7.1 Addon unificado (recomendado)
+
+1. Abrí `http://IP_LAN:3334/configure`.
+2. Conectá Trakt (**Conectar con código** es lo más simple).
+3. Completá `TMDB API Key` (obligatoria), RPDB y Fanart (opcionales).
+4. Pegá la **URL de instalación de AIOStreams** (la que copia AIOStreams en su configuración).
+5. Elegí catálogos, fuentes de respaldo y acciones de Trakt.
+6. Pulsá **Generar enlace de instalación**.
+7. Instalalo de una de estas dos formas:
+
+**A. En tu cuenta de Stremio (recomendado para LAN/TV).**
+   Completá email y contraseña de Stremio y pulsá **Instalar en mi cuenta**.
+   El addon se guarda en tu colección y se sincroniza con la PC y la TV
+   (siempre que usen la misma cuenta). Las credenciales van directo a
+   `api.strem.io`, no pasan por este servidor.
+
+**B. Enlace `stremio://`.**
+   Solo sirve si el addon está publicado por **HTTPS** (dominio o túnel), o si
+   Stremio corre en la misma PC y usás `localhost`.
+
+> **Por qué falla `stremio://` con la IP LAN.** Stremio exige HTTPS para todo
+> addon que no sea `localhost` (política de seguridad, no es un bug del addon).
+> Un `stremio://192.168.100.13:3334/...` se interpreta como `https://...:3334`
+> y devuelve *failed to fetch*. El servidor responde bien por HTTP; el que
+> bloquea es Stremio. La opción A evita el problema sin certificados.
+
+#### Qué poner en cada campo de `/configure`
+
+| Campo | ¿Obligatorio? | Qué poner |
+|---|---|---|
+| **Trakt** → *Conectar con código* | Recomendado | Pulsá el botón, abrí <https://trakt.tv/activate> e ingresá el código. Habilita watchlist, recomendaciones, vistos y puntuaciones. |
+| **TMDB API Key** | **Sí** | Se obtiene gratis en <https://www.themoviedb.org/settings/api> (tipo *Developer*, plan gratuito). Es la clave v3 (`a1b2c3...`). |
+| **RPDB API Key** | No | <https://rpdbkey.com/> → dashboard. Mejora los posters (4K/ratings). |
+| **Fanart.tv API Key** | No | <https://fanart.tv/get-an-api-key/>. Agrega logos HD. |
+| **URL de instalación de AIOStreams** | No (recomendado) | Ver abajo. Si la dejás vacía, se usan Comet y MediaFusion. |
+| **Comet / MediaFusion** | No | Dejalos activados: ya están configurados con Real-Debrid en `compose/media.yml`. |
+| **Catálogos** | Al menos uno | Marcá los que quieras ver en el inicio de Stremio. Los de watchlist/recomendaciones/vistos necesitan Trakt. |
+| **Acciones Trakt** | No | Orden de los botones en la lista de streams. Los valores por defecto están bien. |
+| **Puntuaciones** | No | `Habilitar puntuaciones` y `Eliminar puntuación` vienen activos. |
+| **Estado de Visto** | No | `Mantener solo el último estado visto` evita duplicados. |
+| **Token de acceso** | No | Se autocompleta al conectar Trakt. Solo se pega a mano si ya tenés un `access_token`. |
+| **Dirección del addon** | Automática | Se completa con `PUBLIC_HTTPS_URL` (`https://192-168-100-13.my.local-ip.co:3443`). |
+
+#### URL de instalación de AIOStreams
+
+Ese campo no es una URL inventada: es la que genera AIOStreams al configurarlo.
+
+1. Abrí <http://192.168.100.13:3338> (AIOStreams).
+2. Si pide login: usuario `admin`, contraseña = valor de `AIOSTREAMS_SECRET_KEY`
+   en `.env`.
+3. Revisá que Real-Debrid esté tomado (ya viene por `REAL_DEBRID_API_KEY`) y
+   elegí los addons/proveedores que quieras.
+4. Guardá y pulsá **Install** / **Copy manifest URL** (o *Copy install URL*).
+5. Pegá la URL completa en el campo. Tiene esta forma:
+
+   ```
+   http://192.168.100.13:3338/stremio/<uuid>/<config>/manifest.json
+   ```
+
+El addon unificado **solo extrae `<uuid>` y `<config>`**; el host lo ignora y
+usa `AIOSTREAMS_URL` (por defecto `http://localhost:3338`). Por eso funciona
+aunque AIOStreams te dé la URL con otra IP.
+
+Si preferís no configurar AIOStreams, dejá el campo vacío: el addon consulta
+Comet y MediaFusion como respaldo (verificado con Real-Debrid: devuelven
+streams). AIOStreams se consulta primero y, si responde, no se llaman los
+respaldo.
+
+> Cada cambio de configuración genera una URL nueva. Después de regenerarla hay
+> que reinstalar el addon en la TV (Stremio no actualiza la config instalada).
+
+#### HTTPS local para instalar en la TV (sin dominio ni cuentas)
+
+Para que el enlace `stremio://` funcione en la TV sin pasar por la cuenta de
+Stremio, el addon se publica por HTTPS dentro de la LAN usando
+[local-ip.co](https://local-ip.co/):
+
+- El nombre `192-168-100-13.my.local-ip.co` resuelve a `192.168.100.13`
+  (tráfico solo en la LAN, no sale a Internet).
+- El certificado wildcard `*.my.local-ip.co` lo emite GlobalSign, así que
+  Stremio lo acepta como HTTPS válido.
+
+Preparación en un paso:
+
+```powershell
+.\scripts\setup-local-https.ps1
+```
+
+El script:
+
+1. Descarga `server.pem`, `chain.pem` y `server.key` en `data\unified\certs`.
+2. Arma el `fullchain.pem` (hoja + intermedio).
+3. Agrega a `.env.unified`:
+
+   ```env
+   HTTPS_PORT=3443
+   TLS_CERT=D:\HomeServer\data\unified\certs\fullchain.pem
+   TLS_KEY=D:\HomeServer\data\unified\certs\server.key
+   PUBLIC_HTTPS_URL=https://192-168-100-13.my.local-ip.co:3443
+   ```
+
+4. Abre TCP 3443 en el firewall (requiere consola de administrador).
+5. Reinicia el addon y verifica `https://...:3443/health`.
+
+Después abrí la configuración por HTTPS:
+
+```
+https://192-168-100-13.my.local-ip.co:3443/configure
+```
+
+Generá el enlace y usalo en la TV: `stremio://192-168-100-13.my.local-ip.co:3443/<config>/manifest.json`.
+
+> **Limitaciones.** La clave privada del certificado es pública (cualquiera
+> puede descargarla), así que cifra el tránsito pero no autentica al servidor:
+> no expongas el puerto 3443 a Internet. Algunos routers bloquean la resolución
+> de nombres públicos hacia IPs privadas (*DNS rebinding protection*); si la TV
+> no resuelve el nombre, agregá `192-168-100-13.my.local-ip.co` en el DNS del
+> router apuntando a `192.168.100.13`. El certificado vence el 22/12/2026:
+> volvé a ejecutar el script (o `-Force`) para renovarlo.
+
+La configuración viaja comprimida en la URL; no hay base de datos obligatoria.
+
+#### Credenciales de Trakt
+
+Trakt cambió su registro de apps:
+
+- Portal nuevo: <https://app.trakt.tv/settings/apps/api>
+- **No hace falta VIP.** Alcanza con verificar una cuenta de **GitHub** desde el
+  panel de desarrollador y crear una app de tipo **Development**.
+- Las apps nuevas pueden no tener Client Secret.
+
+**Método recomendado: código de dispositivo (Device Code Flow).**
+En `/configure` pulsá **Conectar con código**, abrí
+<https://trakt.tv/activate> en el teléfono o PC e ingresá el código corto que
+muestra la página. No usa redirect URI ni Client Secret, y es el método que
+Trakt recomienda para TVs.
+
+**Método alternativo: navegador (PKCE).**
+Registrá esta redirect en la app de Trakt:
+
+```
+http://localhost:3334/auth/trakt/callback
+```
+
+Trakt solo acepta redirects HTTPS o loopback (`localhost`/`127.0.0.1`). Un
+`http://192.168.100.13:3334/...` es rechazado.
+
+`.env.unified` mínimo:
+
+```env
+SERVER_URL=http://192.168.100.13:3334
+TRAKT_CLIENT_ID=<client id de la app>
+TRAKT_CLIENT_SECRET=
+TRAKT_REDIRECT_URI=http://localhost:3334/auth/trakt/callback
+```
+
+Para actualizar las credenciales y reiniciar el addon en un paso:
+
+```powershell
+.\scripts\set-trakt-creds.ps1
+```
+
+El script pide el Client ID (y opcionalmente el Secret), actualiza
+`.env.unified`, reinicia el proceso de `:3334` y consulta
+`/auth/trakt/diagnose`. Si Trakt no reconoce el Client ID, lo indica antes de
+que abras la página de error.
+
+> El token de Trakt viaja dentro de la URL de instalación. La TV no necesita
+> autenticarse: solo abre esa URL.
+
+### 7.2 Addons individuales
+
+Se pueden usar por separado, pero el unificado ya los orquesta:
+
+1. **AIOMetadata** (`:3232/configure`): elegir `es-ES`, TMDB, Fanart, RPDB y guardar.
+2. **AIOStreams** (`:3338`): configurar Real-Debrid, ordenar fuentes y copiar la URL de instalación.
+3. **Comet** (`:3336/configure`): Real-Debrid y scrapers.
+4. **MediaFusion** (`:3337/configure`): Real-Debrid y catálogos.
+5. **trakt-sync** (`:3333/configure`): OAuth con Trakt y acciones.
+6. **trakt-catalog** (`:3335/configure`): OAuth con Trakt y catálogos.
+
+### 7.3 Orden recomendado en Stremio
+
+1. HomeServer Unified (catálogos + meta + streams)
+2. AIOMetadata (si usás metadata por separado)
+3. AIOStreams / Comet / MediaFusion (como respaldo)
+4. trakt-sync (acciones de visto/puntuación)
+
+> Si usás el unificado, podés desinstalar los addons individuales para evitar
+> catálogos y streams duplicados. Cinemeta debe quedar desactivado si usás
+> AIOMetadata o el unificado para metadata en español.
+
+---
+
+## 8. Cómo testear
+
+### 8.1 Tests automáticos (addon unificado)
+
+```powershell
+cd D:\HomeServer\.build\stremio-unified
+npm test
+```
+
+Modo watch:
+
+```powershell
+npm run test:watch
+```
+
+Un archivo concreto:
+
+```powershell
+npm test -- tests/auth.test.js
+```
+
+El script usa `node --experimental-vm-modules` porque el proyecto es ESM.
+
+### 8.2 Health checks
+
+```powershell
+curl.exe -s http://localhost:3334/health
+curl.exe -s http://localhost:3334/manifest.json
+curl.exe -s http://localhost:3333/health
+curl.exe -s http://localhost:3336/health
+curl.exe -s http://localhost:3337/health
+curl.exe -s http://localhost:3232/health
+```
+
+Para ver solo el código HTTP:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}`n" http://localhost:3336/health
+```
+
+Para ver JSON formateado:
+
+```powershell
+Invoke-RestMethod http://localhost:3334/health | ConvertTo-Json -Depth 5
+```
+
+### 8.3 Verificar los manifiestos
+
+Todos los addons deben devolver un JSON con `id`, `version`, `resources` y `catalogs`:
+
+```powershell
+$addons = 3333,3334,3335,3336,3337,3232,3338
+foreach ($p in $addons) {
+    try {
+        $m = Invoke-RestMethod "http://localhost:$p/manifest.json" -TimeoutSec 10
+        "{0}: OK -> {1}" -f $p, $m.name
+    } catch {
+        "{0}: ERROR -> {1}" -f $p, $_.Exception.Message
+    }
+}
+```
+
+### 8.4 Verificar contenedores
+
+```powershell
+wsl docker ps --format "table {{.Names}}\t{{.Status}}"
+```
+
+Todos deben estar `Up`. Si alguno está `Restarting`, revisá sus logs.
+
+### 8.5 Prueba funcional en Stremio
+
+1. Instalar el addon unificado.
+2. Abrir **Discover** y comprobar que aparecen los catálogos de Trakt.
+3. Abrir una película y verificar:
+   - poster en español,
+   - sinopsis,
+   - streams de Comet/MediaFusion/AIOStreams,
+   - acciones de Trakt (✅, ⭐, 📥).
+4. Abrir una serie y verificar los ✔️ por episodio.
+5. Reproducir un stream y confirmar que Real-Debrid responde.
+
+### 8.6 Probar backup y restore
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\backup.ps1
+```
+
+Genera `backups\homeserver-backup-<fecha>.tar.gz` con configs, `.env` y dumps de
+`catalog-db`, `mediafusion-db` y `comet-db`.
+
+Restaurar el más reciente:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\restore.ps1
+```
+
+---
+
+## 9. Problemas comunes
+
+### Docker no responde
+
+```powershell
+wsl -u root service docker start
+```
+
+Docker Engine corre dentro de WSL y **no arranca solo** al reiniciar Windows.
+
+### La TV no conecta pero localhost sí
+
+1. Ejecutá `scripts\auto-portproxy.ps1` como administrador.
+2. Ejecutá `scripts\firewall-rules.bat` como administrador.
+3. Verificá que la IP LAN no cambió:
+
+```powershell
+Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -like "192.168.*" }
+```
+
+4. Revisá las reglas:
+
+```powershell
+netsh interface portproxy show all
+```
+
+### Error `external volume ... not found`
+
+```powershell
+wsl docker volume create homeserver_comet-db-data
+wsl docker volume create homeserver_mediafusion-db-data
+```
+
+### Error `network homeserver not found`
+
+```powershell
+wsl docker network create homeserver
+```
+
+### Variables de entorno vacías en los contenedores
+
+Compose lee `.env` desde `compose/`, no desde la raíz:
+
+```powershell
+Copy-Item D:\HomeServer\.env D:\HomeServer\compose\.env
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml up -d --force-recreate"
+```
+
+### Los streams intentan conectarse a `localhost`
+
+`HOST_URL`/`BASE_URL`/`HOST_NAME` deben apuntar a la IP LAN (`192.168.100.13`),
+no a `localhost`, porque la TV interpreta `localhost` como ella misma.
+
+### OAuth de Trakt falla
+
+**Cambios de Trakt (2026).** El portal de apps es ahora
+<https://app.trakt.tv/settings/apps/api>. Para crear una app hay que verificar
+una cuenta de **GitHub** desde el panel de desarrollador; **no hace falta VIP**.
+Las apps nuevas pueden no mostrar Client Secret, y el login está migrando a
+`https://auth.trakt.tv/oauth/authorize` (el viejo `trakt.tv/oauth/authorize`
+redirige allí y agrega PKCE por su cuenta).
+
+**Método recomendado: código de dispositivo.**
+
+1. En `/configure`, pulsá **Conectar con código**.
+2. Abrí <https://trakt.tv/activate> en el teléfono o la PC.
+3. Ingresá el código corto que muestra la página y confirmá.
+4. La página de configuración detecta la confirmación sola.
+
+Este método no usa redirect URI ni Client Secret, por eso es el ideal para TV.
+
+**Método alternativo: navegador con PKCE.**
+
+Trakt **solo acepta redirects HTTPS o loopback** (`http://localhost` /
+`http://127.0.0.1`). Un `http://192.168.100.13:3334/...` es rechazado con
+`invalid_request: Redirect URI must use HTTPS`. Por eso:
+
+1. Registrar en la app de Trakt: `http://localhost:3334/auth/trakt/callback`
+2. Hacer el login **en la PC**, abriendo `http://localhost:3334/configure`
+   o `http://192.168.100.13:3334/configure` (ambas funcionan).
+3. Configuración recomendada en `.env.unified`:
+
+```env
+SERVER_URL=http://192.168.100.13:3334
+TRAKT_CLIENT_ID=<client id de la app>
+TRAKT_CLIENT_SECRET=
+TRAKT_REDIRECT_URI=http://localhost:3334/auth/trakt/callback
+```
+
+`SERVER_URL` (LAN) es a donde vuelve el navegador después del login y de donde
+sale la URL de instalación. `TRAKT_REDIRECT_URI` (loopback) es la que Trakt
+acepta. El token viaja en la URL de instalación, así que la TV no necesita
+hacer OAuth.
+
+**Si Trakt muestra `invalid_client` / `client not found`:**
+
+- La app fue borrada o el Client ID copiado no es el actual. Trakt devuelve
+  exactamente `{"error":"invalid_client","error_description":"client not found"}`
+  cuando el `client_id` no existe.
+- Entrá a <https://app.trakt.tv/settings/apps/api>, verificá GitHub si te lo
+  pide, y creá una app nueva (**New API App**, tipo **Development**).
+- Copiá el **Client ID** vigente. El Secret es opcional.
+- Actualizá `.env.unified` y reiniciá el addon (o usá
+  `.\scripts\set-trakt-creds.ps1`).
+- Comprobá el estado con:
+
+```powershell
+curl.exe -s http://localhost:3334/auth/trakt/diagnose
+```
+
+Ese endpoint valida el Client ID contra `POST /oauth/device/code` (el único
+endpoint de Trakt que rechaza clientes inexistentes) y también revisa la
+redirect URI. Devuelve `{ ok: true }` si todo está bien; si devuelve
+`ok: false`, el `code` indica el problema exacto (`invalid_client`,
+`https_required`).
+
+**Comprobación manual del Client ID:**
+
+```powershell
+curl.exe -s -X POST https://api.trakt.tv/oauth/device/code `
+  -H "Content-Type: application/json" `
+  -d '{\"client_id\":\"TU_CLIENT_ID\"}'
+```
+
+Si responde con `user_code` y `device_code`, el Client ID sirve. Si responde
+`client not found`, la app no existe o fue borrada.
+
+### Stremio dice "failed to fetch" al instalar
+
+No es el addon: **Stremio solo permite addons por HTTP en `localhost`**. Para
+cualquier otra dirección (incluida la IP LAN) exige HTTPS. El enlace
+`stremio://IP:3334/...` se abre como `https://IP:3334/...` y falla.
+
+Comprobá que el servidor sí responde:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}" "http://192.168.100.13:3334/manifest.json"
+```
+
+Si devuelve `200`, el problema es solo el bloqueo de Stremio. Soluciones:
+
+1. **HTTPS local (recomendado)**: `.\scripts\setup-local-https.ps1` y usá la
+   dirección `https://192-168-100-13.my.local-ip.co:3443/...`. Ver 7.1.
+2. **Instalar en la cuenta de Stremio** desde `/configure` (opción A de la
+   sección 7.1). Se sincroniza con PC y TV.
+3. **Publicar el addon por HTTPS** con dominio: Caddy/Let's Encrypt, Cloudflare
+   Tunnel o Tailscale.
+4. **Solo en la PC del servidor**: abrí `/configure` por `http://localhost:3334`
+   y usá el enlace `stremio://localhost:3334/...` (Stremio acepta loopback).
+
+### El addon unificado no arranca
+
+```powershell
+Get-Content D:\HomeServer\data\unified\unified.err.log -Tail 50
+```
+
+Causas típicas: `node` no está en PATH, `.env.unified` no existe, o el puerto
+3334 ya está ocupado:
+
+```powershell
+Get-NetTCPConnection -LocalPort 3334 -State Listen
+```
+
+### Puerto 3334 ocupado
+
+```powershell
+Get-Process node | Stop-Process -Force
+```
+
+---
+
+## 10. Mantenimiento
+
+### Actualizar imágenes
+
+Watchtower revisa y actualiza contenedores todos los días a las 06:00.
+Para actualizar a mano:
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml pull && docker compose -f compose/docker-compose.yml up -d"
+```
+
+### Actualizar los addons propios
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml up -d --build trakt-sync trakt-catalog"
+```
+
+### Backup
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\backup.ps1
+```
+
+### Restore
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\restore.ps1
+```
+
+### Limpieza de espacio
+
+```powershell
+wsl docker system df
+wsl docker image prune -a
+wsl docker builder prune
+```
+
+> Ojo: `docker system prune -a --volumes` borra datos persistentes. No usarlo sin backup.
+
+---
+
+## 11. Seguridad
+
+- `.env`, `.env.unified` y `compose/.env` **nunca** se suben a Git.
+- No exponer Portainer ni Uptime Kuma a Internet sin autenticación fuerte.
+- Cloudflare Tunnel está desactivado; no hay exposición pública todavía.
+- Real-Debrid API key y tokens de Trakt son credenciales sensibles: rotarlas si se filtran.
+- Si se publica el servidor, usar HTTPS (Caddy + dominio) y contraseñas únicas.
+- El DNS propio (`compose/dns.yml`) solo resuelve `homeserver`; no es obligatorio.
+
+---
+
+## 12. Estado actual y pendientes
+
+### Funcionando
+
+- [x] Docker + WSL2 + red `homeserver`
+- [x] Portainer, Homepage, Uptime Kuma, Watchtower
+- [x] Comet con PostgreSQL, scrapers y background scraper
+- [x] MediaFusion API + worker (v6.0.0-beta.25)
+- [x] AIOMetadata en español
+- [x] trakt-sync y trakt-catalog
+- [x] AIOStreams self-hosted
+- [x] Addon unificado: catálogos, metadata, streams y acciones Trakt
+- [x] Tests del addon unificado (`npm test`)
+- [x] Backup/restore con dumps de PostgreSQL
+
+### Pendiente / mejoras
+
+- [ ] Dockerizar el addon unificado (`compose/unified.yml`, Etapa 6)
+- [ ] Ampliar la suite de tests (health, manifest, cache, stream proxy, config)
+- [ ] Resolver el cache check de Real-Debrid en MediaFusion (`instantAvailability` deshabilitado)
+- [ ] Acceso remoto (Tailscale o dominio + Cloudflare Tunnel)
+- [ ] Backups automáticos programados (Task Scheduler)
+- [ ] Revisar el DNS opcional (`compose/dns.yml`) e integrarlo al arranque si se usa
+
+---
+
+## 13. Referencias
+
+- `README.md` — visión general y stack
+- `docs/00-Roadmap.md` — fases
+- `docs/06-Progreso.md` — bitácora detallada
+- `docs/07-Desarrollo.md` — plan del addon unificado
+- `configs/homepage/services.yaml` — enlaces del dashboard
+- `configs/caddy/Caddyfile` — rutas del proxy

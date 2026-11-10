@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getSeriesMeta, getMovieMeta, findByImdb } from '../api/tmdb.js';
+import { getSeriesMeta, getMovieMeta, findByImdb, getExternalIds } from '../api/tmdb.js';
 import { fetchWatchedData } from '../api/trakt.js';
 import { getFanartLogo } from '../api/fanart.js';
 import { getRpdbPosterUrl } from '../api/rpdb.js';
@@ -48,13 +48,28 @@ async function enrichWithArt(meta, config) {
     }
     if (fanartKey) {
       const artType = meta.type === 'series' ? 'tv' : 'movie';
-      const artId = artType === 'tv' ? tmdbId : tmdbId;
-      const logo = await getCached(
-        `fanart_logo_${artType}_${artId}`,
-        ART_CACHE_TTL,
-        () => getFanartLogo(artId, language, fanartKey, artType)
-      );
-      if (logo) meta.logo = logo;
+
+      // Fanart.tv uses TMDB IDs for movies, but TVDB IDs for series.
+      let artId = tmdbId;
+      if (artType === 'tv') {
+        artId = await getCached(
+          `tvdb_${tmdbId}`,
+          ART_CACHE_TTL,
+          async () => {
+            const externalIds = await getExternalIds(tmdbId, 'tv', tmdbKey);
+            return externalIds?.tvdb_id || null;
+          }
+        );
+      }
+
+      if (artId) {
+        const logo = await getCached(
+          `fanart_logo_${artType}_${artId}`,
+          ART_CACHE_TTL,
+          () => getFanartLogo(artId, language, fanartKey, artType)
+        );
+        if (logo) meta.logo = logo;
+      }
     }
   }
 

@@ -49,12 +49,14 @@ Docker Engine
 │
 ├── Multimedia
 │   ├── Comet           (:3336 — agregador torrents + debrid) ✅
+│   ├── MediaFusion     (:3337 — streams + catálogos) ✅
+│   ├── AIOStreams      (:3338 — agregador universal) ✅
 │   ├── trakt-sync      (:3333 — marca visto en Trakt) ✅
-│   ├── trakt-catalog   (:3335 — catálogos Trakt) ✅
-│   └── MediaFusion     ❌ bloqueado (bug migración Rust)
+│   └── trakt-catalog   (:3335 — catálogos Trakt) ✅
 │
 ├── Dashboard
-│   └── Homepage        (:3000 — lanzador de servicios)
+│   ├── Homepage        (:3000 — lanzador de servicios)
+│   └── stremio-unified (:3334 — addon todo-en-uno)
 │
 └── Monitorización
     ├── Watchtower      (actualización automática)
@@ -104,15 +106,21 @@ HomeServer/
 
 ## Inicio rápido
 
-```bash
-cp .env.example .env       # editar con tus credenciales
-docker compose up -d       # levanta todos los servicios
+En Windows (WSL2 + Docker Engine):
+
+```powershell
+Copy-Item .env.example .env          # editar con tus credenciales
+Copy-Item .env compose\.env          # Compose lee su .env desde compose/
+.\start-homeserver.bat               # Docker + servicios + portproxy + addon
 ```
 
-O por fases:
+O manualmente:
+
 ```bash
-docker compose -f compose/docker-compose.yml up -d
+docker compose -f compose/docker-compose.yml up -d --build
 ```
+
+> Guía completa (arranque, URLs, tests, troubleshooting): [`docs/08-Guia-Server.md`](docs/08-Guia-Server.md).
 
 ---
 
@@ -177,7 +185,7 @@ Todos esos archivos se mantienen únicamente en la máquina local.
 
 ## Estado
 
-🚧 Proyecto en desarrollo — Comet + addons Trakt funcionales. Ver `docs/06-Progreso.md` para bitácora detallada.
+🚧 Proyecto en desarrollo — Comet, MediaFusion, AIOStreams, addons Trakt y el addon unificado funcionales. Ver `docs/06-Progreso.md` para la bitácora y `docs/08-Guia-Server.md` para la guía operativa.
 
 ---
 

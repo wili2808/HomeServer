@@ -388,5 +388,255 @@ Mostrar checkmarks (✔️) por episodio en el detalle de series en Stremio, sin
 | trakt-sync | `http://192.168.100.13:3333/` | 3333 |
 | trakt-catalog | `http://192.168.100.13:3335/` | 3335 |
 | AIOMetadata Config | `http://192.168.100.13:3232/configure` | 3232 |
+| **HomeServer Unified** | **`http://192.168.100.13:3334/configure`** | **3334** |
 | Homepage | `http://localhost:3000/` | 3000 |
 | Portainer | `http://localhost:9000/` | 9000 |
+
+---
+
+## 2026-11-09 — Sesión 9: Auditoría, fixes y guía operativa
+
+### Objetivo
+Retomar el proyecto tras una pausa, revisar el estado real y dejar una guía
+reproducible de arranque, acceso y testing.
+
+### Fixes aplicados
+
+| Archivo | Cambio |
+|---|---|
+| `.build/stremio-unified/package.json` | `npm test` ahora usa `node_modules/jest/bin/jest.js` (funciona en Windows) y se agregó `test:watch` |
+| `.build/stremio-unified/tests/auth.test.js` | Importa `jest` desde `@jest/globals`; el test vuelve a pasar |
+| `.build/stremio-unified/src/routes/stream.js` | Timeout independiente para AIOStreams y para el fallback; la clave de caché incluye toggles/fuentes |
+| `.build/stremio-unified/src/routes/catalog.js` | Catálogos que requieren auth devuelven `{metas:[]}` sin token; paginación correcta en watchlist/recommendations/watched |
+| `.build/stremio-unified/src/routes/meta.js` + `src/api/tmdb.js` | Fanart.tv usa TVDB ID para series (antes usaba TMDB ID) |
+| `.build/stremio-unified/public/index.html` | Muestra el username real devuelto por `/auth/trakt/status` |
+| `start-homeserver.bat` | Tolera la ausencia de `.env.unified` |
+| `scripts/firewall-rules.bat` | Agregado puerto 3334 (el addon unificado corre nativo en Windows y no necesita portproxy) |
+| `scripts/backup.ps1` | Corrige ruta de `.env`, agrega dumps de `comet-db`, usa Docker nativo o WSL, UTF-8 sin BOM |
+| `scripts/restore.ps1` | Corrige extracción de `.tar.gz` y el operador `<` inválido en PowerShell; restaura también `comet-db` |
+| `.env.unified.example` | Nuevo template para el addon unificado |
+| `configs/homepage/services.yaml` | Agregado HomeServer Unified al dashboard |
+| `docs/08-Guia-Server.md` | **Nueva guía completa** de operación, URLs, tests y troubleshooting |
+
+### Estado verificado
+
+- `npm test` → 1 suite, 1 test, **PASS**.
+- `/health`, `/manifest.json`, `/configure`, catálogos y streams del addon unificado responden.
+- Sintaxis de los scripts PowerShell validada con el parser.
+- Docker no estaba corriendo al momento de la auditoría (normal tras reiniciar Windows).
+
+### Próximos pasos
+
+1. 🔲 Dockerizar el addon unificado (`compose/unified.yml`, Etapa 6).
+2. 🔲 Ampliar tests (health, manifest, cache, stream proxy, config).
+3. 🔲 Probar `backup.ps1` / `restore.ps1` con los contenedores levantados.
+4. 🔲 Automatizar backups con Task Scheduler.
+5. 🔲 Acceso remoto (Tailscale o Cloudflare Tunnel).
+
+---
+
+## 2026-11-10 — Sesión 10: Diagnóstico del OAuth de Trakt
+
+### Síntoma
+
+Al pulsar **Iniciar sesión en Trakt** en `/configure`, Trakt mostraba:
+
+```
+ERROR — Something went wrong
+CODE: invalid_client
+client_id is required
+```
+
+### Diagnóstico
+
+| Prueba | Resultado |
+|---|---|
+| Redirect de `/auth/trakt/login` | El servidor **sí** enviaba `client_id` y `redirect_uri` correctamente |
+| `POST /oauth/token` con code falso | `invalid_grant` **también con credenciales random** → esa prueba no valida nada |
+| `GET /oauth/authorize` (real vs random) | Misma página `invalid_client` para ambos |
+| `POST /oauth/device/code` | `{"error":"invalid_client","error_description":"client not found"}` |
+
+**Conclusión:** el Client ID de `.env.unified` no existe en Trakt (app eliminada
+o valor viejo). Además, Trakt ahora **solo acepta redirects HTTPS o loopback**:
+un `http://192.168.100.13:3334/...` devuelve
+`invalid_request: Redirect URI must use HTTPS`.
+
+### Cambios aplicados
+
+| Archivo | Cambio |
+|---|---|
+| `src/auth/trakt.js` | Preflight real contra `/oauth/device/code`; detecta `invalid_client` y `https_required` antes de redirigir a Trakt; página de error en español con los pasos a seguir; nuevo endpoint `/auth/trakt/diagnose` |
+| `public/index.html` | El `postMessage` del popup OAuth usa `targetOrigin: '*'`; antes fallaba si el popup volvía por localhost y la página estaba abierta por IP LAN |
+| `.env.unified` | `SERVER_URL` → IP LAN; agregado `TRAKT_REDIRECT_URI=http://localhost:3334/auth/trakt/callback` |
+| `.env.unified.example` | Documentada la restricción HTTPS/loopback de Trakt |
+| `scripts/set-trakt-creds.ps1` | **Nuevo**: pide Client ID/Secret, actualiza `.env.unified`, reinicia el addon y ejecuta el diagnóstico |
+| `docs/08-Guia-Server.md` | Corregida la sección de OAuth (antes recomendaba una redirect LAN inválida) |
+
+### Estado
+
+- El addon corre con el código nuevo y `/auth/trakt/diagnose` devuelve
+  `ok: false, code: invalid_client` con las credenciales actuales.
+- **Pendiente del usuario:** crear/recuperar la app en
+  <https://trakt.tv/oauth/applications> con redirect
+  `http://localhost:3334/auth/trakt/callback` y ejecutar
+  `scripts\set-trakt-creds.ps1`.
+
+---
+
+## 2026-11-10 - Sesión 11: Trakt 2026, Device Code Flow y PKCE
+
+### Contexto
+
+El usuario sospechaba que Trakt ya no permitía crear apps con cuenta gratis.
+Se verificó la documentación oficial actualizada (octubre 2026).
+
+### Hallazgos
+
+| Tema | Resultado |
+|---|---|
+| ¿Crear app requiere VIP? | **No.** El requisito es verificar una cuenta de **GitHub** desde el panel de desarrollador. Una app **Development** alcanza. |
+| Portal de apps | Ahora es <https://app.trakt.tv/settings/apps/api> (antes `trakt.tv/oauth/applications`). |
+| `trakt.tv/oauth/authorize` | Responde **307** hacia `/api/auth/oauth2/authorize` en `auth.trakt.tv`; si no se envía `code_challenge`, Trakt inyecta el suyo (PKCE obligatorio). |
+| Client Secret | Las apps nuevas pueden no mostrarlo. El Device Code Flow y PKCE no lo necesitan. |
+| Validación de Client ID | Solo `POST /oauth/device/code` rechaza clientes inexistentes (`client not found`). `authorize` y `/oauth/token` no validan el cliente antes del code. |
+| Credenciales del proyecto | Las tres (`.env`, `compose/.env`, `.env.unified`) devuelven `invalid_client` → apps borradas o IDs viejos. |
+
+### Cambios aplicados
+
+| Archivo | Cambio |
+|---|---|
+| `src/auth/trakt.js` | **Device Code Flow**: `POST /auth/trakt/device/start` y `GET /auth/trakt/device/poll` (maneja `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `invalid_client`). **PKCE** en el flujo de navegador: `code_verifier`/`code_challenge` S256 contra `https://auth.trakt.tv/oauth/authorize`; `client_secret` opcional; refresh tolerante a tokens de device flow (reintenta sin `redirect_uri`). Helpers `storeTokensInDb` / `finishLogin`. Página de error actualizada al portal nuevo. |
+| `public/index.html` | Botón **Conectar con código** con panel de código grande, copiar, polling y cancelar; oculta/muestra según el estado de auth; estilos `.device-panel`, `.device-code`. El flujo por navegador queda como opción secundaria. |
+| `scripts/set-trakt-creds.ps1` | Client Secret **opcional** (`-NoSecret`); valida ID sin exigir secret; mensajes actualizados. |
+| `.env.unified.example` | Instrucciones nuevas: portal `app.trakt.tv`, verificación GitHub, device flow, PKCE, secret opcional. |
+| `docs/08-Guia-Server.md` | Sección de credenciales y troubleshooting de OAuth reescritas para el portal nuevo, device flow y PKCE. |
+
+### Pruebas realizadas
+
+- `node --check src/auth/trakt.js` → OK.
+- `npm test` → pasa.
+- `/auth/trakt/login?force=1` → redirige a `auth.trakt.tv`, `code_challenge` de 43 caracteres, `S256`.
+- `POST /auth/trakt/device/start` → error claro de `invalid_client` con las credenciales viejas.
+- `/configure` contiene el panel de código de dispositivo.
+- Servidor en vivo `:3334` reiniciado con el código nuevo.
+
+### Estado
+
+- **Bloqueado hasta que el usuario cree una app nueva** en
+  <https://app.trakt.tv/settings/apps/api> (verificando GitHub) y pase el
+  Client ID.
+- Pasos siguientes: `.\scripts\set-trakt-creds.ps1` → **Conectar con código**
+  en `/configure` → ingresar el código en <https://trakt.tv/activate> →
+  generar la URL de instalación → probar en la TV.
+
+---
+
+## 2026-11-10 - Sesión 12: Instalación en Stremio (bloqueo HTTPS)
+
+### Síntoma
+
+Trakt quedó conectado, pero al abrir el enlace
+`stremio://192.168.100.13:3334/<config>/manifest.json` la PC y la TV mostraban
+**"failed to fetch"**.
+
+### Diagnóstico
+
+| Prueba | Resultado |
+|---|---|
+| `GET http://192.168.100.13:3334/<config>/manifest.json` | `200`, JSON válido (`id`, `version=0.2.0`, `resources=catalog,meta,stream`) |
+| `GET http://127.0.0.1:3334/health` | `200` |
+| Política de Stremio | Solo permite addons **HTTP** en `localhost`. Cualquier otra dirección debe ser **HTTPS** (issue #687 de stremio-features, confirmado por maintainers) |
+
+`stremio://` se resuelve como `https://`, por eso el cliente intenta TLS contra
+el puerto 3334 y falla. El addon estaba bien.
+
+### Cambios aplicados
+
+| Archivo | Cambio |
+|---|---|
+| `src/index.js` | Nuevo `GET /api/server-info` → devuelve `SERVER_URL` real (LAN), para que `/configure` genere URLs correctas aunque se abra por localhost |
+| `public/index.html` | Sección de instalación reescrita: **URL del manifest**, **Instalar en mi cuenta de Stremio** (login → `addonCollectionGet` → `addonCollectionSet`, addon al principio de la lista) y enlace `stremio://` con aviso de que requiere HTTPS. Aviso si `SERVER_URL` es loopback. |
+| `docs/08-Guia-Server.md` | Sección 7.1 y nuevo troubleshooting "failed to fetch" |
+
+### Pruebas realizadas
+
+- `node --check src/index.js` y sintaxis del script inline de `index.html` → OK.
+- `curl http://api.strem.io/api/login` y `addonCollectionGet` → CORS `*`, forma de error `{error:{code,message}}` (compatible con el manejo implementado).
+- `/api/server-info` → `{"serverUrl":"http://192.168.100.13:3334","port":3334}`.
+- `/configure` contiene el formulario nuevo.
+- Servidor `:3334` reiniciado; manifest y health responden `200`.
+
+### Estado
+
+- **Pendiente del usuario:** generar el enlace en `/configure` e instalar con
+  **Instalar en mi cuenta** (PC y TV con la misma cuenta de Stremio).
+- Alternativa a futuro: publicar el addon por HTTPS (dominio + Caddy/Cloudflare
+  o Tailscale) para que el enlace `stremio://` funcione en cualquier cliente.
+
+---
+
+## 2026-11-10 - Sesión 13: HTTPS local para la TV
+
+### Contexto
+
+La instalación por cuenta de Stremio funciona, pero el usuario quiere el
+`stremio://` clásico en la TV. Stremio exige HTTPS para todo addon que no sea
+`localhost`, así que se publicó el addon por HTTPS **dentro de la LAN** sin
+dominio ni cuentas.
+
+### Solución
+
+`local-ip.co` provee:
+
+- DNS: `192-168-100-13.my.local-ip.co` → `192.168.100.13` (tráfico solo LAN).
+- Certificado wildcard `*.my.local-ip.co` emitido por GlobalSign (válido hasta
+  2026-12-22).
+
+### Cambios aplicados
+
+| Archivo | Cambio |
+|---|---|
+| `src/index.js` | Listener HTTPS opcional (`HTTPS_PORT`, `TLS_CERT`, `TLS_KEY`, `PUBLIC_HTTPS_URL`); `/api/server-info` devuelve `httpsUrl` |
+| `scripts/setup-local-https.ps1` | **Nuevo**: descarga certificados, arma `fullchain.pem`, actualiza `.env.unified`, crea regla de firewall TCP 3443, reinicia el addon y verifica `/health` por HTTPS |
+| `public/index.html` | Campo editable **Dirección del addon**; usa `httpsUrl` automáticamente; avisos según HTTP/HTTPS/loopback |
+| `.env.unified.example` | Bloque nuevo de HTTPS local |
+| `scripts/firewall-rules.bat` | Agregado puerto 3443 |
+| `docs/08-Guia-Server.md` | Sección "HTTPS local para instalar en la TV" y troubleshooting actualizado |
+
+### Estado
+
+- **Verificado:** `https://192-168-100-13.my.local-ip.co:3443/health` → `200`,
+  `curl` con `ssl_verify=0` (cadena completa y CA pública), `/configure` → `200`,
+  manifest con `configuration.link` en HTTPS. Puertos 3334 y 3443 escuchando.
+- Firewall: el perfil de red es **Público** y ya existe una regla de entrada
+  para `node.exe` (TCP cualquier puerto), así que 3443 es alcanzable. Para
+  dejarlo explícito, ejecutar `scripts\firewall-rules.bat` como administrador.
+- Próximo paso: generar el enlace en `/configure` y probarlo en la TV con
+  `stremio://192-168-100-13.my.local-ip.co:3443/<config>/manifest.json`.
+- Certificado vence el **2026-12-22**: reejecutar `setup-local-https.ps1`
+  (o con `-Force`) para renovarlo.
+
+---
+
+## 2026-11-10 - Sesión 14: Instalación en la TV confirmada y guía de `/configure`
+
+### Resultado
+
+- El usuario instaló el addon en la TV con el enlace
+  `stremio://192-168-100-13.my.local-ip.co:3443/<config>/manifest.json`.
+  **Funciona.**
+- `configuration.link` del manifest ahora respeta el esquema de la petición
+  (`https://` cuando se pide por HTTPS), corregido en `src/index.js`.
+
+### Documentación
+
+- `docs/08-Guia-Server.md`: nueva tabla **"Qué poner en cada campo de
+  `/configure`"** y sección **"URL de instalación de AIOStreams"** con el paso a
+  paso para obtenerla en `http://192.168.100.13:3338`.
+- Verificado que, sin AIOStreams, Comet (938 streams) y MediaFusion (25 streams)
+  responden para `tt0111161` con la config actual de Real-Debrid.
+
+### Estado
+
+Versión estable: HTTP `:3334` + HTTPS `:3443`, Trakt por device code, catálogos,
+metadata y streams (AIOStreams + fallbacks) funcionando en PC y TV.

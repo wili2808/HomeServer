@@ -1,14 +1,58 @@
 # HomeServer - Restore completo
 # Restaura: configs/ + PostgreSQL dumps + .env
 # Uso: .\scripts\restore.ps1 [nombre-del-backup.tar.gz]
-#      Si no se pasa nombre, usa el más reciente.
+#      Si no se pasa nombre, usa el mas reciente.
 
 param(
-    [string]$BackupFile = ""
+    [string]$BackupFile = "",
+    [string]$Root = ""
 )
 
+if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
+Set-Location $Root
+
+# Necesario para enviar SQL por stdin a los contenedores sin BOM.
+$OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+
 $backupDir = ".\backups"
-$tmpDir = ".\tmp\restore"
+$tmpDir = ".\tmp\restore-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+
+function Invoke-Docker {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$DockerArgs)
+    if (Get-Command docker -ErrorAction SilentlyContinue) {
+        & docker @DockerArgs
+    } else {
+        & wsl docker @DockerArgs
+    }
+}
+
+function Invoke-DockerWithStdin {
+    param(
+        [string]$FilePath,
+        [Parameter(ValueFromRemainingArguments = $true)][string[]]$DockerArgs
+    )
+    if (Get-Command docker -ErrorAction SilentlyContinue) {
+        Get-Content -Raw $FilePath | & docker @DockerArgs
+    } else {
+        Get-Content -Raw $FilePath | & wsl docker @DockerArgs
+    }
+}
+
+function Restore-DockerDump {
+    param(
+        [string]$FilePath,
+        [string]$Container,
+        [string]$User,
+        [string]$Database
+    )
+    if (-not (Test-Path $FilePath)) { return }
+    Invoke-DockerWithStdin $FilePath exec -i $Container psql -U $User -d $Database 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "  OK $Container" -ForegroundColor Green
+    } else {
+        Write-Host "  WARN ${Container}: fallo (el contenedor debe estar corriendo)" -ForegroundColor DarkYellow
+    }
+}
 
 # Buscar backup
 if (-not $BackupFile) {
@@ -25,8 +69,8 @@ if (-not $BackupFile) {
 
 Write-Host "=== HomeServer Restore ===" -ForegroundColor Cyan
 Write-Host "Backup: $BackupFile" -ForegroundColor Yellow
-Write-Host "ADVERTENCIA: Esto sobrescribirá configuraciones actuales." -ForegroundColor Red
-$confirm = Read-Host "¿Continuar? (s/N)"
+Write-Host "ADVERTENCIA: Esto sobrescribira configuraciones actuales." -ForegroundColor Red
+$confirm = Read-Host "Continuar? (s/N)"
 if ($confirm -ne "s") {
     Write-Host "Cancelado." -ForegroundColor DarkYellow
     exit 0
@@ -37,50 +81,50 @@ if (Test-Path $tmpDir) { Remove-Item -Recurse -Force $tmpDir }
 New-Item -ItemType Directory -Path $tmpDir | Out-Null
 
 if ($BackupFile -match '\.tar\.gz$') {
-    tar -xzf $BackupFile -C ".\tmp"
+    tar -xzf $BackupFile -C $tmpDir
 } else {
-    Expand-Archive -Path $BackupFile -DestinationPath $tmpDir
+    Expand-Archive -Path $BackupFile -DestinationPath $tmpDir -Force
 }
 
-# Buscar la carpeta extraida
+# El backup contiene una carpeta backup-<fecha>/
 $extracted = Get-ChildItem $tmpDir | Where-Object { $_.PSIsContainer } | Select-Object -First 1
-if (-not $extracted) {
-    $extracted = $tmpDir  # El contenido esta directamente en tmp/
-}
+if (-not $extracted) { $extracted = Get-Item $tmpDir }
+$extractedPath = $extracted.FullName
 
 # Restaurar configs
 Write-Host "[1/3] Restaurando configuraciones..." -ForegroundColor Yellow
-if (Test-Path "$extracted\configs") {
-    Copy-Item -Recurse -Force "$extracted\configs\*" ".\configs\"
-    Write-Host "  ✓ configs" -ForegroundColor Green
+if (Test-Path "$extractedPath\configs") {
+    Copy-Item -Recurse -Force "$extractedPath\configs\*" ".\configs\"
+    Write-Host "  OK configs" -ForegroundColor Green
 }
-if (Test-Path "$extracted\scripts") {
-    Copy-Item -Recurse -Force "$extracted\scripts\*" ".\scripts\"
-    Write-Host "  ✓ scripts" -ForegroundColor Green
+if (Test-Path "$extractedPath\scripts") {
+    Copy-Item -Recurse -Force "$extractedPath\scripts\*" ".\scripts\"
+    Write-Host "  OK scripts" -ForegroundColor Green
 }
-if (Test-Path "$extracted\.env.backup") {
-    Copy-Item -Force "$extracted\.env.backup" ".\env.restore"
-    Write-Host "  ⚠ .env.backup → .env.restore (revisa antes de copiar)" -ForegroundColor DarkYellow
+if (Test-Path "$extractedPath\.env.backup") {
+    Copy-Item -Force "$extractedPath\.env.backup" ".\.env.restore"
+    Write-Host "  WARN .env.backup -> .env.restore (revisa antes de copiar)" -ForegroundColor DarkYellow
+}
+if (Test-Path "$extractedPath\.env.unified.backup") {
+    Copy-Item -Force "$extractedPath\.env.unified.backup" ".\.env.unified.restore"
+    Write-Host "  WARN .env.unified.backup -> .env.unified.restore (revisa antes de copiar)" -ForegroundColor DarkYellow
+}
+if (Test-Path "$extractedPath\compose.env.backup") {
+    Copy-Item -Force "$extractedPath\compose.env.backup" ".\compose\.env.restore"
+    Write-Host "  WARN compose.env.backup -> compose/.env.restore (revisa antes de copiar)" -ForegroundColor DarkYellow
 }
 
 # Restaurar PostgreSQL dumps
 Write-Host "[2/3] Restaurando PostgreSQL..." -ForegroundColor Yellow
-if (Test-Path "$extracted\catalog-db.sql") {
-    $null = docker exec -i catalog-db psql -U trakt -d trakt_catalog < "$extracted\catalog-db.sql" 2>$null
-    if ($LASTEXITCODE -eq 0) { Write-Host "  ✓ catalog-db" -ForegroundColor Green }
-    else { Write-Host "  ⚠ catalog-db: falló (el contenedor debe estar corriendo)" -ForegroundColor DarkYellow }
-}
-if (Test-Path "$extracted\mediafusion-db.sql") {
-    $null = docker exec -i mediafusion-db psql -U mediafusion -d mediafusion < "$extracted\mediafusion-db.sql" 2>$null
-    if ($LASTEXITCODE -eq 0) { Write-Host "  ✓ mediafusion-db" -ForegroundColor Green }
-    else { Write-Host "  ⚠ mediafusion-db: falló" -ForegroundColor DarkYellow }
-}
+Restore-DockerDump -FilePath "$extractedPath\catalog-db.sql" -Container "catalog-db" -User "trakt" -Database "trakt_catalog"
+Restore-DockerDump -FilePath "$extractedPath\mediafusion-db.sql" -Container "mediafusion-db" -User "mediafusion" -Database "mediafusion"
+Restore-DockerDump -FilePath "$extractedPath\comet-db.sql" -Container "comet-db" -User "comet" -Database "comet"
 
 # Limpiar
 Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
 
 Write-Host "[3/3] Limpieza completada" -ForegroundColor Yellow
 Write-Host ""
-Write-Host "✓ Restauración completada." -ForegroundColor Green
-Write-Host "  → Revisa .env.restore si existe"
-Write-Host "  → Luego recrea servicios: docker compose -f compose/docker-compose.yml up -d"
+Write-Host "OK Restauracion completada." -ForegroundColor Green
+Write-Host "  Revisa los archivos .restore antes de reemplazar los .env"
+Write-Host "  Luego recrea servicios: wsl docker compose -f compose/docker-compose.yml up -d"
