@@ -8,7 +8,7 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 
 import { createManifest, createConfiguredManifest } from './manifest.js';
-import { parseConfig, publicBase } from './config.js';
+import { parseConfig, publicBase, hashConfig } from './config.js';
 import { postgresPool } from './db/postgres.js';
 import { redisClient } from './db/redis.js';
 import traktAuthRouter from './auth/trakt.js';
@@ -89,9 +89,14 @@ export function createApp() {
   app.use((req, res, next) => {
     if (process.env.NODE_ENV === 'test') return next();
     const started = Date.now();
+    // Identificadores no reversibles para separar tráfico de PC y TV sin
+    // exponer la config (que contiene tokens).
+    const segment = req.path.split('/')[1] || '';
+    const cfgId = segment && !KNOWN_ROOTS.has(segment) ? hashConfig(segment).slice(0, 8) : '-';
+    const ua = (req.get('user-agent') || '').replace(/\s+/g, ' ').slice(0, 40);
     res.on('finish', () => {
       if (req.path.startsWith('/health')) return;
-      console.log(`${req.method} ${safePath(req)} ${res.statusCode} ${Date.now() - started}ms`);
+      console.log(`${req.method} ${safePath(req)} ${res.statusCode} ${Date.now() - started}ms cfg=${cfgId} ua="${ua}"`);
     });
     next();
   });

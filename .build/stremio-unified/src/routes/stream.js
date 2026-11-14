@@ -12,7 +12,13 @@ const MF_BASE = process.env.MEDIAFUSION_URL || 'http://localhost:3337';
 const STREAM_CACHE_TTL = 10 * 60;
 const TOTAL_TIMEOUT = 12_000;
 const HEDGE_DELAY = 2_500;
+// Si AIOStreams no respondió pasado el hedge + esta gracia, devolvemos el
+// fallback ya recolectado en lugar de esperar hasta TOTAL_TIMEOUT.
+const AIO_GRACE_MS = 3_500;
 const USER_AGENT = 'HomeServerUnified/0.3 (+self-hosted)';
+// Los backends (sobre todo Comet) devuelven miles de torrents por título.
+// Stremio, y en especial la TV, se cuelga renderizando listas así.
+const MAX_STREAMS = Math.max(10, parseInt(process.env.MAX_STREAMS || '60', 10));
 
 function isHttpUrl(value) {
   try {
@@ -34,16 +40,49 @@ function resolveBackend(configValue, fallback) {
   return fallback;
 }
 
-function deduplicate(streams) {
+/**
+ * Un stream es reproducible si trae URL directa, magnet/infoHash o un enlace
+ * externo. Los que no, sólo ocupan lugar en la lista.
+ */
+function isPlayable(stream) {
+  return Boolean(stream && (stream.url || stream.infoHash || stream.externalUrl));
+}
+
+function streamKey(stream) {
+  return String(stream.infoHash || stream.url || stream.externalUrl || stream.title || '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Mezcla round-robin los grupos (cada backend mantiene su orden de calidad) y
+ * recorta a `limit`. Así el tope no deja fuera a un backend entero y la lista
+ * que recibe el cliente queda acotada.
+ */
+function mergeStreams(groups, limit = MAX_STREAMS) {
+  const out = [];
   const seen = new Set();
-  return streams.filter(s => {
-    const key = s.infoHash || s.url || s.title || '';
-    if (!key) return true;
-    const nk = key.toLowerCase().trim();
-    if (seen.has(nk)) return false;
-    seen.add(nk);
-    return true;
-  });
+  let index = 0;
+  let consumedAny = true;
+
+  while (out.length < limit && consumedAny) {
+    consumedAny = false;
+    for (const group of groups) {
+      const stream = group[index];
+      if (stream === undefined) continue;
+      consumedAny = true;
+      const key = streamKey(stream);
+      if (key) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      out.push(stream);
+      if (out.length >= limit) break;
+    }
+    index += 1;
+  }
+
+  return out;
 }
 
 function buildAiostreamsUrl(config, type, id) {
@@ -80,14 +119,14 @@ async function queryFallback(config, type, id, signal) {
     const mfUrl = resolveBackend(config.mediafusionUrl, MF_BASE);
     sources.push(fetchUrl('MediaFusion', `${mfUrl}/stream/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`, signal));
   }
-  if (sources.length === 0) return { streams: [] };
+  if (sources.length === 0) return { groups: [] };
 
   const results = await Promise.allSettled(sources);
-  const all = [];
+  const groups = [];
   for (const r of results) {
-    if (r.status === 'fulfilled') all.push(...r.value.streams);
+    if (r.status === 'fulfilled') groups.push(r.value.streams.filter(isPlayable));
   }
-  return { streams: all };
+  return { groups };
 }
 
 function delay(ms, signal) {
@@ -110,23 +149,46 @@ async function fetchStreams(config, type, id) {
   const timer = setTimeout(() => controller.abort(), TOTAL_TIMEOUT);
 
   try {
+    // Sin config de AIOStreams no tiene sentido esperar el hedge: el fallback
+    // era la única fuente real y el delay sólo sumaba 2,5 s a cada pedido frío.
+    if (!buildAiostreamsUrl(config, type, id)) {
+      const { groups } = await queryFallback(config, type, id, controller.signal);
+      return mergeStreams(groups);
+    }
+
     // AIOStreams es primario. El fallback se dispara en paralelo si AIOStreams
     // tarda más de HEDGE_DELAY, para no sumar timeouts secuenciales.
     const aiostreamsPromise = queryAiostreams(config, type, id, controller.signal)
       .catch(err => ({ label: 'AIOStreams', streams: [], error: err.message }));
 
-    const hedgePromise = delay(HEDGE_DELAY, controller.signal)
-      .then(() => queryFallback(config, type, id, controller.signal))
-      .catch(() => ({ streams: [] }));
+    let fallbackPromise = null;
+    const startFallback = () => {
+      if (!fallbackPromise) {
+        fallbackPromise = queryFallback(config, type, id, controller.signal)
+          .catch(() => ({ groups: [] }));
+      }
+      return fallbackPromise;
+    };
 
-    const aiostreams = await aiostreamsPromise;
+    delay(HEDGE_DELAY, controller.signal).then(startFallback).catch(() => {});
+
+    // No esperamos AIOStreams más allá del hedge + gracia: si está colgado, el
+    // cliente ve el fallback en vez de un spinner de 12 s.
+    const aiostreams = await Promise.race([
+      aiostreamsPromise,
+      delay(HEDGE_DELAY + AIO_GRACE_MS, controller.signal)
+        .then(() => ({ streams: [], timedOut: true }))
+        .catch(() => ({ streams: [], timedOut: true }))
+    ]);
+
     if (aiostreams.streams.length > 0) {
       controller.abort();
-      return deduplicate(aiostreams.streams);
+      return mergeStreams([aiostreams.streams.filter(isPlayable)]);
     }
 
-    const fallback = await hedgePromise;
-    return deduplicate(fallback.streams || []);
+    // AIOStreams no devolvió nada (o se agotó la gracia): usar el fallback.
+    const fallback = await startFallback();
+    return mergeStreams(fallback.groups || []);
   } finally {
     clearTimeout(timer);
   }
@@ -182,4 +244,5 @@ router.get('/:config/stream/:type/:id.json', async (req, res) => {
   res.json({ streams: [...videoStreams, ...actionStreams] });
 });
 
+export { mergeStreams, MAX_STREAMS };
 export default router;

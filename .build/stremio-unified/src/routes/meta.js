@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { getSeriesMeta, getMovieMeta, findByImdb, getExternalIds } from '../api/tmdb.js';
 import { fetchWatchedData } from '../api/trakt.js';
 import { getFanartLogo } from '../api/fanart.js';
-import { getRpdbPosterUrl } from '../api/rpdb.js';
+import { getRpdbPosterUrl, isRpdbPosterAvailable } from '../api/rpdb.js';
 import { getCached } from '../middleware/cache.js';
 import { parseConfig } from '../config.js';
 
@@ -28,7 +28,7 @@ async function enrichWithArt(meta, config) {
   } catch { /* ignore */ }
 
   if (tmdbId) {
-    if (rpdbKey) {
+    if (rpdbKey && await isRpdbPosterAvailable(meta.type, tmdbId, language, rpdbKey)) {
       const rpdbUrl = getRpdbPosterUrl(meta.type, tmdbId, language, rpdbKey);
       if (rpdbUrl) meta.poster = rpdbUrl;
     }
