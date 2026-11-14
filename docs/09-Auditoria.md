@@ -8,6 +8,11 @@
 > **Actualización 2026-11-13:** los quick wins 2–10 ya están implementados y
 > validados (ver §8.1). Las secciones 2–6 describen el estado original auditado y
 > se conservan como referencia; el checklist de go-live (§11) refleja el avance.
+>
+> **Actualización 2026-11-14:** corregida una regresión de la CSP
+> (`upgrade-insecure-requests`) que impedía que `/configure` obtuviera
+> `PUBLIC_HTTPS_URL` al abrirse por HTTP en la LAN, y restaurado el link de
+> configuración en el manifest configurado.
 
 ---
 
@@ -389,6 +394,8 @@ Ordenados por impacto/esfuerzo:
 | `app.js` testeable + Helmet/CSP, compresión, rate limit, body 256 kb | `src/app.js`, `src/index.js` | `tests/app.test.js`, headers verificados |
 | Health liviano y readiness con caché 10 s | `src/app.js` | `GET /health/live` 200, `/health/ready` 200 |
 | Manifest con `id` estable y catálogos filtrados | `src/manifest.js` | `tests/manifest.test.js` |
+| CSP sin `upgrade-insecure-requests` (la LAN usa HTTP; el enlace de `/configure` vuelve a usar `192-168-...:3443`) | `src/app.js` | test de headers + prueba real en `http://192.168.100.13:3334/configure` |
+| `behaviorHints.configuration.link` restaurado en el manifest configurado (botón *Configure* de Stremio) | `src/manifest.js` | `tests/manifest.test.js` |
 | Caché L1 LRU + TTL real + invalidación Redis por `SCAN`/`UNLINK` | `src/middleware/cache.js` | tests + revisión |
 | TMDB con cachés, `append_to_response=external_ids`, concurrencia 6 | `src/api/tmdb.js`, `src/routes/catalog.js`, `src/routes/meta.js` | tests de rutas |
 | Trakt con timeouts, paginación y claves hasheadas | `src/api/trakt.js`, `src/routes/trakt-sync.js` | tests |

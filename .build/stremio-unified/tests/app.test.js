@@ -24,6 +24,8 @@ describe('HTTP routes', () => {
     const res = await request(app).get('/manifest.json').expect(200);
     expect(res.body.id).toBe('com.homeserver.stremio');
     expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+    // La LAN usa HTTP: no debe forzar upgrades a HTTPS (rompe /api/server-info).
+    expect(res.headers['content-security-policy']).not.toContain('upgrade-insecure-requests');
     expect(res.headers['cache-control']).toContain('max-age=300');
   });
 

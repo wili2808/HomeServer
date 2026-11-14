@@ -864,6 +864,23 @@ Si devuelve `200`, el problema es solo el bloqueo de Stremio. Soluciones:
 4. **Solo en la PC del servidor**: abrí `/configure` por `http://localhost:3334`
    y usá el enlace `stremio://localhost:3334/...` (Stremio acepta loopback).
 
+### `/configure` genera el enlace con la IP HTTP en vez de `192-168-...:3443`
+
+La página pide `/api/server-info` para obtener `PUBLIC_HTTPS_URL`. Si la CSP
+fuerza `upgrade-insecure-requests` en una página servida por HTTP en la LAN, el
+navegador intenta `https://<IP_LAN>:3334/api/server-info`, falla y la página cae
+al host HTTP. Desde la v0.3.0 esa directiva está deshabilitada a propósito.
+
+Verificá que la CSP no la incluya:
+
+```powershell
+curl.exe -s -D - -o NUL http://192.168.100.13:3334/manifest.json |
+  Select-String "content-security-policy"
+```
+
+Si aparece `upgrade-insecure-requests`, estás con una imagen vieja: reconstruí
+`stremio-unified` (sección 4.4).
+
 ### El addon unificado no arranca
 
 ```powershell

@@ -26,6 +26,10 @@ describe('manifest', () => {
     });
     expect(manifest.catalogs.map(c => c.id)).toEqual(['trending_movies', 'watchlist_series']);
     expect(manifest.behaviorHints.configurationRequired).toBe(false);
+    expect(manifest.behaviorHints.configuration).toEqual({
+      type: 'link',
+      link: 'https://x/configure'
+    });
   });
 
   it('si no hay selección devuelve todos', () => {

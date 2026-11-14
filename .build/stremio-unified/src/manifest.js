@@ -77,7 +77,13 @@ export function createConfiguredManifest(serverUrl, config = {}) {
     catalogs,
     behaviorHints: {
       ...BASE_MANIFEST.behaviorHints,
-      configurationRequired: false
+      configurationRequired: false,
+      // El botón "Configure" de Stremio necesita un link válido. Apunta a la
+      // página genérica: la config viaja en la URL del manifest, no acá.
+      configuration: {
+        type: 'link',
+        link: `${serverUrl}/configure`
+      }
     }
   };
 }

@@ -55,7 +55,13 @@ export function createApp() {
         objectSrc: ["'none'"],
         frameAncestors: ["'none'"],
         baseUri: ["'self'"],
-        formAction: ["'self'"]
+        formAction: ["'self'"],
+        // No forzar HTTPS en subrecursos: el addon también se sirve por HTTP
+        // en la LAN (p. ej. http://192.168.100.13:3334/configure). Con
+        // upgrade-insecure-requests, el navegador intentaba
+        // https://<LAN>:3334/api/server-info, fallaba y la página generaba el
+        // enlace con el host HTTP en lugar del HTTPS de 3443.
+        upgradeInsecureRequests: null
       }
     },
     crossOriginEmbedderPolicy: false,
