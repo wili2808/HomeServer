@@ -7,7 +7,7 @@
 .DESCRIPTION
   - Actualiza TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET, SERVER_URL y
     TRAKT_REDIRECT_URI en .env.unified (UTF-8 sin BOM).
-  - Reinicia el proceso Node que escucha en el puerto del addon.
+  - Reinicia el contenedor stremio-unified.
   - Consulta /auth/trakt/diagnose y muestra si Trakt acepta las credenciales.
 
   Trakt solo acepta redirects HTTPS o loopback, por eso la redirect URI es
@@ -181,62 +181,34 @@ if ($NoRestart) {
   exit 0
 }
 
-# ── Reiniciar el addon ──────────────────────────────────────
-Write-Host "Reiniciando addon en puerto $port..." -ForegroundColor Yellow
+# ── Reiniciar el addon (contenedor) ─────────────────────────
+Write-Host "Reiniciando contenedor stremio-unified..." -ForegroundColor Yellow
 
-$conn = Get-NetTCPConnection -LocalPort ([int]$port) -State Listen -ErrorAction SilentlyContinue
-foreach ($c in $conn) {
-  $proc = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue
-  if ($proc -and $proc.ProcessName -eq 'node') {
-    Write-Host "  deteniendo node PID $($proc.Id)" -ForegroundColor DarkGray
-    Stop-Process -Id $proc.Id -Force
-  } elseif ($proc) {
-    Write-Error "El puerto $port lo usa $($proc.ProcessName) (PID $($proc.Id)), no node. Cerralo manualmente."
-    exit 1
-  }
-}
-
-# Esperar a que el puerto quede libre
-$deadline = (Get-Date).AddSeconds(10)
-while ((Get-Date) -lt $deadline) {
-  if (-not (Get-NetTCPConnection -LocalPort ([int]$port) -State Listen -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 300
-}
-
-# Cargar el env como variables de proceso para que el hijo las herede
-foreach ($k in $map.Keys) {
-  [Environment]::SetEnvironmentVariable($k, $map[$k], 'Process')
-}
-
-$addonDir = Join-Path $Root ".build\stremio-unified"
-$logDir = Join-Path $Root "data\unified"
-New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-
-$node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
-if (-not $node) {
-  Write-Error "node.exe no está en el PATH."
+$wslRoot = (wsl wslpath -a "$Root").Trim()
+if (-not $wslRoot) {
+  Write-Error "No se pudo resolver la ruta del repo en WSL."
   exit 1
 }
 
-Start-Process -FilePath $node -ArgumentList 'src/index.js' `
-  -WorkingDirectory $addonDir -WindowStyle Hidden `
-  -RedirectStandardOutput (Join-Path $logDir 'unified.out.log') `
-  -RedirectStandardError (Join-Path $logDir 'unified.err.log') | Out-Null
+wsl -u root bash -c "cd '$wslRoot' && docker compose -f compose/docker-compose.yml up -d --force-recreate stremio-unified"
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "[!] No se pudo reiniciar el contenedor. Revisá: wsl docker logs --tail 50 stremio-unified" -ForegroundColor Red
+  exit 1
+}
 
-# Esperar a que escuche
-$deadline = (Get-Date).AddSeconds(20)
+# Esperar a que responda
+$deadline = (Get-Date).AddSeconds(30)
 $up = $false
 while ((Get-Date) -lt $deadline) {
-  if (Get-NetTCPConnection -LocalPort ([int]$port) -State Listen -ErrorAction SilentlyContinue) {
-    $up = $true
-    break
-  }
+  try {
+    $r = Invoke-WebRequest -Uri "http://localhost:$port/health/live" -UseBasicParsing -TimeoutSec 5
+    if ($r.StatusCode -eq 200) { $up = $true; break }
+  } catch { }
   Start-Sleep -Milliseconds 500
 }
 
 if (-not $up) {
-  Write-Host "[!] El addon no respondió. Revisá data\unified\unified.err.log" -ForegroundColor Red
-  Get-Content (Join-Path $logDir 'unified.err.log') -Tail 20 -ErrorAction SilentlyContinue
+  Write-Host "[!] El addon no respondió. Revisá: wsl docker logs --tail 50 stremio-unified" -ForegroundColor Red
   exit 1
 }
 

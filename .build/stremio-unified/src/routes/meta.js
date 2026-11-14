@@ -4,24 +4,10 @@ import { fetchWatchedData } from '../api/trakt.js';
 import { getFanartLogo } from '../api/fanart.js';
 import { getRpdbPosterUrl } from '../api/rpdb.js';
 import { getCached } from '../middleware/cache.js';
+import { parseConfig } from '../config.js';
 
 const router = Router();
 
-const TMDB_IMG = 'https://image.tmdb.org/t/p';
-
-function decodeConfig(configParam) {
-  try {
-    const decoded = decodeURIComponent(configParam);
-    if (decoded.startsWith('{')) return JSON.parse(decoded);
-    const buf = Buffer.from(decoded, 'base64').toString('utf8');
-    return JSON.parse(buf);
-  } catch {
-    return {};
-  }
-}
-
-// 24h cache for TMDB metadata (series with videos)
-const META_CACHE_TTL = 24 * 60 * 60;
 // 7d cache for posters/logos (they rarely change)
 const ART_CACHE_TTL = 7 * 24 * 60 * 60;
 
@@ -127,6 +113,7 @@ router.get('/meta/:type/:id.json', async (req, res) => {
     const metaData = type === 'series'
       ? await getSeriesMeta(id, language)
       : await getMovieMeta(id, language);
+    res.set('Cache-Control', 'public, max-age=3600');
     res.json({ meta: metaData || null });
   } catch (err) {
     console.error(`[META] Error: ${err.message}`);
@@ -137,19 +124,19 @@ router.get('/meta/:type/:id.json', async (req, res) => {
 // Configured meta (with auth, RPDB, Fanart)
 router.get('/:config/meta/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
-  const config = decodeConfig(req.params.config);
+  const { config, error } = parseConfig(req.params.config);
+  if (error) {
+    return res.status(400).json({ meta: null, error: 'Invalid configuration' });
+  }
+
   const language = config.language || 'es';
   const accessToken = config.access_token;
   const clientId = config.clientId || config.client_id || process.env.TRAKT_CLIENT_ID;
 
   try {
-    const cacheKey = `meta_${id}_${type}_${language}`;
-
-    let metaData = await getCached(cacheKey, META_CACHE_TTL, async () => {
-      return type === 'series'
-        ? await getSeriesMeta(id, language)
-        : await getMovieMeta(id, language);
-    });
+    let metaData = type === 'series'
+      ? await getSeriesMeta(id, language, config.tmdbKey)
+      : await getMovieMeta(id, language, config.tmdbKey);
 
     if (!metaData) {
       return res.json({ meta: null });
@@ -161,6 +148,8 @@ router.get('/:config/meta/:type/:id.json', async (req, res) => {
       metaData = await addWatchedCheckmarks(metaData, accessToken, clientId);
     }
 
+    // No cachear el resultado enriquecido: depende del usuario (checkmarks).
+    res.set('Cache-Control', 'private, max-age=300');
     res.json({ meta: metaData });
   } catch (err) {
     console.error(`[META] Error: ${err.message}`);

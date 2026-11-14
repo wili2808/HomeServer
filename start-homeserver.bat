@@ -24,16 +24,29 @@ if errorlevel 1 (
 echo   OK
 
 echo [2/4] Levantando servicios...
-wsl -u root bash -c "cd /mnt/d/HomeServer && for c in portainer caddy comet comet-db mediafusion mediafusion-worker mediafusion-db mediafusion-cache trakt-catalog trakt-sync homepage uptime-kuma catalog-db catalog-cache watchtower aiometadata aiometadata-redis aiostreams; do docker rm -f \$c 2>/dev/null; done; docker compose -f compose/docker-compose.yml up -d"
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml build stremio-unified && docker compose -f compose/docker-compose.yml up -d --remove-orphans"
+if errorlevel 1 (
+    echo [!] Fallo docker compose. Revisa el error de arriba.
+    pause
+    exit /b 1
+)
 echo   OK
 
-echo [3/4] Configurando portproxy...
+echo [3/5] Deteniendo addon Node legacy (si existe)...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$legacy = Get-NetTCPConnection -LocalPort 3334 -State Listen -ErrorAction SilentlyContinue; foreach ($c in $legacy) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -eq 'node') { Stop-Process -Id $p.Id -Force; Write-Host '   proceso Node legacy detenido' } }"
+echo   OK
+
+echo [4/5] Configurando portproxy...
 powershell -ExecutionPolicy Bypass -File "scripts\auto-portproxy.ps1"
 echo   OK
 
-echo [4/4] Iniciando addon unificado (puerto 3334)...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$root='%~dp0'; $inUse=[bool](Get-NetTCPConnection -State Listen -LocalPort 3334 -ErrorAction SilentlyContinue); if($inUse){Write-Host '   ya esta corriendo - OK'; exit}; $envFile=$root+'.env.unified'; if(Test-Path $envFile){Get-Content $envFile | ForEach-Object { if($_ -match '^\s*([^#=]+)=(.*)\s*$'){[Environment]::SetEnvironmentVariable($matches[1].Trim(),$matches[2].Trim())} }}else{Write-Host '   [!] .env.unified no existe - usando defaults'}; $node=(Get-Command node.exe -ErrorAction SilentlyContinue).Source; if(-not $node){Write-Host '   [!] node no encontrado, salta addon'; exit}; New-Item -ItemType Directory -Force -Path ($root+'data\unified') | Out-Null; Start-Process -FilePath $node -ArgumentList 'src/index.js' -WorkingDirectory ($root+'.build\stremio-unified') -RedirectStandardOutput ($root+'data\unified\unified.out.log') -RedirectStandardError ($root+'data\unified\unified.err.log') -WindowStyle Hidden; Start-Sleep -Seconds 3; if(Get-NetTCPConnection -State Listen -LocalPort 3334 -ErrorAction SilentlyContinue){Write-Host '   OK - http://localhost:3334/manifest.json'}else{Write-Host '   [!] no respondio - revisa data\unified\unified.err.log'}"
-echo   OK
+echo [5/5] Verificando addon unificado (puerto 3334)...
+wsl docker ps --filter "name=stremio-unified" --filter "status=running" --format "{{.Names}}" | findstr /i "stremio-unified" >nul
+if errorlevel 1 (
+    echo   [!] El contenedor no esta corriendo. Revisa: wsl docker logs stremio-unified
+) else (
+    echo   OK - http://localhost:3334/manifest.json
+)
 
 echo ========================================
 echo   HomeServer listo!

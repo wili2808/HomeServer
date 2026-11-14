@@ -1,19 +1,13 @@
 import { Router } from 'express';
 import { fetchTrendingContent, fetchPopularContent, fetchWatchlist, fetchRecommendations, fetchWatchedData } from '../api/trakt.js';
-import { getMovieByTmdbId, getSeriesByTmdbId } from '../api/tmdb.js';
+import { getMovieByTmdbId, getSeriesByTmdbId, mapLimit } from '../api/tmdb.js';
+import { parseConfig } from '../config.js';
 
 const router = Router();
 
-function decodeConfig(configParam) {
-  try {
-    const decoded = decodeURIComponent(configParam);
-    if (decoded.startsWith('{')) return JSON.parse(decoded);
-    const buf = Buffer.from(decoded, 'base64').toString('utf8');
-    return JSON.parse(buf);
-  } catch {
-    return {};
-  }
-}
+const PAGE_SIZE = 20;
+const MAX_SKIP = 5000;
+const TMDB_CONCURRENCY = 6;
 
 function resolveClientId(config) {
   return config.clientId || config.client_id || process.env.TRAKT_CLIENT_ID;
@@ -22,18 +16,20 @@ function resolveClientId(config) {
 function parseExtra(extra) {
   const result = { skip: 0 };
   if (!extra) return result;
-  const parts = extra.split('&');
-  for (const part of parts) {
-    const [key, value] = part.split('=');
-    if (key === 'skip') result.skip = parseInt(value) || 0;
+  for (const [key, value] of new URLSearchParams(extra)) {
+    if (key === 'skip') result.skip = Math.max(0, Math.min(parseInt(value, 10) || 0, MAX_SKIP));
   }
   return result;
 }
 
 function toStremioMeta(item, tmdbMeta) {
   if (!tmdbMeta) return null;
+  const imdbId = item?.ids?.imdb
+    || (typeof tmdbMeta.id === 'string' && tmdbMeta.id.startsWith('tt') ? tmdbMeta.id : null);
+  if (!imdbId) return null;
+
   return {
-    id: item?.ids?.imdb || tmdbMeta.id,
+    id: imdbId,
     type: tmdbMeta.type,
     name: tmdbMeta.name,
     poster: tmdbMeta.poster,
@@ -49,19 +45,19 @@ function toStremioMeta(item, tmdbMeta) {
 
 function buildFetchers(clientId) {
   return {
-    trending_movies: (config, page) => fetchTrendingContent('movies', page, 20, clientId),
-    trending_series: (config, page) => fetchTrendingContent('shows', page, 20, clientId),
-    popular_movies: (config, page) => fetchPopularContent('movies', page, 20, clientId),
-    popular_series: (config, page) => fetchPopularContent('shows', page, 20, clientId),
-    watchlist_movies: (config, page) => fetchWatchlist('movies', config.access_token, clientId),
-    watchlist_series: (config, page) => fetchWatchlist('shows', config.access_token, clientId),
-    recommendations_movies: (config, page) => fetchRecommendations('movies', config.access_token, clientId),
-    recommendations_series: (config, page) => fetchRecommendations('shows', config.access_token, clientId),
-    watched_movies: async (config, page) => {
+    trending_movies: (_config, page) => fetchTrendingContent('movies', page, PAGE_SIZE, clientId),
+    trending_series: (_config, page) => fetchTrendingContent('shows', page, PAGE_SIZE, clientId),
+    popular_movies: (_config, page) => fetchPopularContent('movies', page, PAGE_SIZE, clientId),
+    popular_series: (_config, page) => fetchPopularContent('shows', page, PAGE_SIZE, clientId),
+    watchlist_movies: config => fetchWatchlist('movies', config.access_token, clientId),
+    watchlist_series: config => fetchWatchlist('shows', config.access_token, clientId),
+    recommendations_movies: config => fetchRecommendations('movies', config.access_token, clientId),
+    recommendations_series: config => fetchRecommendations('shows', config.access_token, clientId),
+    watched_movies: async config => {
       const data = await fetchWatchedData(config.access_token, clientId);
       return (data.movies || []).map(m => ({ movie: m.movie }));
     },
-    watched_series: async (config, page) => {
+    watched_series: async config => {
       const data = await fetchWatchedData(config.access_token, clientId);
       return (data.shows || []).map(s => ({ show: s.show }));
     }
@@ -69,61 +65,61 @@ function buildFetchers(clientId) {
 }
 
 router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => {
-  const { type, id: rawId, extra } = req.params;
-  const config = decodeConfig(req.params.configParam);
+  const { id: rawId, extra } = req.params;
+  const { config, error } = parseConfig(req.params.configParam);
+  if (error) {
+    return res.status(400).json({ error: 'Invalid configuration' });
+  }
+
   const { skip } = parseExtra(extra);
-  const page = Math.floor(skip / 20) + 1;
-  const limit = 20;
+  const page = Math.floor(skip / PAGE_SIZE) + 1;
   const clientId = resolveClientId(config);
 
   if (!clientId) {
     return res.status(400).json({ error: 'TRAKT_CLIENT_ID not configured' });
   }
 
-  // These catalogs need a Trakt access token. Return an empty list instead of
-  // a 500 so Stremio degrades gracefully when the user is not authenticated.
   const requiresAuth = /^(watchlist|recommendations|watched)_/.test(rawId);
   if (requiresAuth && !config.access_token) {
     return res.json({ metas: [] });
   }
 
-  const FETCHERS = buildFetchers(clientId);
-  const fetcher = FETCHERS[rawId];
+  const fetcher = buildFetchers(clientId)[rawId];
   if (!fetcher) {
     return res.status(400).json({ error: `Unknown catalog: ${rawId}` });
   }
 
   const traktType = rawId.endsWith('movies') ? 'movie' : 'series';
+  const language = config.language || 'es';
 
   try {
     const items = await fetcher(config, page);
-    // Trending/popular are paginated server-side by the Trakt page param.
-    // Watchlist/recommendations/watched return the full list, so paginate here.
-    const paginated = requiresAuth
-      ? items.slice(skip, skip + limit)
-      : items.slice(0, limit);
+    // Tendencias/populares ya vienen paginadas por Trakt; las listas propias
+    // (watchlist/recomendaciones/visto) se paginan acá.
+    const paginated = Array.isArray(items)
+      ? (requiresAuth ? items.slice(skip, skip + PAGE_SIZE) : items.slice(0, PAGE_SIZE))
+      : [];
 
-    const metas = (await Promise.all(
-      paginated.map(async (item) => {
-        const media = item.movie || item.show || item;
-        if (!media?.ids?.tmdb) return null;
+    const metas = (await mapLimit(paginated, TMDB_CONCURRENCY, async item => {
+      const media = item?.movie || item?.show || item;
+      if (!media?.ids?.tmdb) return null;
 
-        try {
-          const tmdbMeta = traktType === 'movie'
-            ? await getMovieByTmdbId(media.ids.tmdb, config.tmdbKey, config.language || 'es')
-            : await getSeriesByTmdbId(media.ids.tmdb, config.tmdbKey, config.language || 'es');
+      try {
+        const tmdbMeta = traktType === 'movie'
+          ? await getMovieByTmdbId(media.ids.tmdb, config.tmdbKey, language)
+          : await getSeriesByTmdbId(media.ids.tmdb, config.tmdbKey, language);
 
-          return toStremioMeta(media, tmdbMeta);
-        } catch {
-          return null;
-        }
-      })
-    )).filter(Boolean);
+        return toStremioMeta(media, tmdbMeta);
+      } catch {
+        return null;
+      }
+    })).filter(Boolean);
 
+    res.set('Cache-Control', 'public, max-age=300');
     res.json({ metas });
   } catch (err) {
     console.error(`[CATALOG] ${rawId}: ${err.message}`);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Catalog temporarily unavailable' });
   }
 });
 

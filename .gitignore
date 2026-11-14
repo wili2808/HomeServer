@@ -53,6 +53,6 @@ media/
 compose/data/catalog-cache/
 compose/data/catalog-log/
 
-# Dependencias de build temporal (no el Dockerfile)
+# Dependencias de build (se instalan con npm ci; el lockfile SÍ se versiona)
 .build/**/node_modules/
-.build/**/package-lock.json
+.build/**/coverage/

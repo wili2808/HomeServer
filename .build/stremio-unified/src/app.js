@@ -1,0 +1,239 @@
+import express from 'express';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+import { readFileSync } from 'fs';
+import cors from 'cors';
+import helmet from 'helmet';
+import compression from 'compression';
+import rateLimit from 'express-rate-limit';
+
+import { createManifest, createConfiguredManifest } from './manifest.js';
+import { parseConfig, publicBase } from './config.js';
+import { postgresPool } from './db/postgres.js';
+import { redisClient } from './db/redis.js';
+import traktAuthRouter from './auth/trakt.js';
+import catalogRouter from './routes/catalog.js';
+import metaRouter from './routes/meta.js';
+import streamRouter from './routes/stream.js';
+import traktSyncRouter from './routes/trakt-sync.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const publicDir = join(__dirname, '..', 'public');
+
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+export const VERSION = pkg.version;
+
+const PORT = parseInt(process.env.PORT || '3334', 10);
+const TRUST_PROXY = process.env.TRUST_PROXY;
+const rateLimitMax = Math.max(30, parseInt(process.env.RATE_LIMIT_MAX || '600', 10));
+const authRateLimitMax = Math.max(10, parseInt(process.env.AUTH_RATE_LIMIT_MAX || '30', 10));
+
+/**
+ * Construye la app Express. No abre puertos ni inicializa DB/Redis.
+ * @returns {import('express').Express}
+ */
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('json escape', true);
+  app.set('etag', 'strong');
+
+  if (TRUST_PROXY === '1' || TRUST_PROXY === 'true') {
+    app.set('trust proxy', 1);
+  }
+
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'https:'],
+        connectSrc: ["'self'", 'https://api.strem.io'],
+        fontSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"]
+      }
+    },
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' }
+  }));
+  app.use(compression());
+  app.use(cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'], maxAge: 86400 }));
+
+  // Log mínimo sin secretos. La config (con tokens) viaja en la URL, así que
+  // nunca logueamos el path crudo: usamos el patrón de ruta de Express y, para
+  // 404, enmascaramos el primer segmento si no es una ruta conocida.
+  const KNOWN_ROOTS = new Set([
+    'health', 'auth', 'api', 'configure', 'manifest.json',
+    'meta', 'catalog', 'stream', 'trakt-action'
+  ]);
+  const safePath = req => {
+    if (req.route?.path) return `${req.baseUrl || ''}${req.route.path}`;
+    const parts = req.path.split('/');
+    if (parts.length > 1 && parts[1] && !KNOWN_ROOTS.has(parts[1])) {
+      parts[1] = ':config';
+    }
+    return parts.join('/') || '/';
+  };
+
+  app.use((req, res, next) => {
+    if (process.env.NODE_ENV === 'test') return next();
+    const started = Date.now();
+    res.on('finish', () => {
+      if (req.path.startsWith('/health')) return;
+      console.log(`${req.method} ${safePath(req)} ${res.statusCode} ${Date.now() - started}ms`);
+    });
+    next();
+  });
+
+  app.use(rateLimit({
+    windowMs: 60_000,
+    limit: rateLimitMax,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: req => req.path === '/health' || req.path.startsWith('/health/'),
+    message: { error: 'Too many requests' }
+  }));
+
+  app.use(express.json({ limit: '256kb' }));
+  app.use(express.static(publicDir, {
+    maxAge: '1h',
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-store');
+    }
+  }));
+
+  // ─── Health ─────────────────────────────────────────
+  app.get('/health/live', (req, res) => {
+    res.json({ status: 'ok', version: VERSION, uptime: process.uptime() });
+  });
+
+  app.get(['/health', '/health/ready'], async (req, res) => {
+    const checks = await readiness();
+    res.status(checks.healthy ? 200 : 503).json(checks);
+  });
+
+  // Info para /configure: la página necesita la URL pública/LAN.
+  app.get('/api/server-info', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      serverUrl: publicBase(req),
+      port: PORT,
+      httpsUrl: process.env.PUBLIC_HTTPS_URL || null,
+      httpsPort: process.env.HTTPS_PORT ? parseInt(process.env.HTTPS_PORT, 10) : null,
+      version: VERSION
+    });
+  });
+
+  // ─── Manifest ───────────────────────────────────────
+  app.get('/manifest.json', (req, res) => {
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json(createManifest(publicBase(req)));
+  });
+
+  app.get('/:config/manifest.json', (req, res) => {
+    const { config, error } = parseConfig(req.params.config);
+    if (error) {
+      return res.status(400).json({ error: 'Invalid configuration' });
+    }
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json(createConfiguredManifest(publicBase(req), config));
+  });
+
+  // ─── Configuración ──────────────────────────────────
+  app.get('/configure', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.sendFile(join(publicDir, 'index.html'));
+  });
+
+  app.get('/:config/configure', (req, res) => {
+    res.redirect('/configure');
+  });
+
+  app.get('/', (req, res) => {
+    res.redirect('/configure');
+  });
+
+  // ─── Trakt Auth ─────────────────────────────────────
+  app.use('/auth', rateLimit({
+    windowMs: 60_000,
+    limit: authRateLimitMax,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many auth requests' }
+  }));
+  app.use('/auth/trakt', traktAuthRouter);
+
+  // ─── Addon routes ───────────────────────────────────
+  app.use(catalogRouter);
+  app.use(metaRouter);
+  app.use(streamRouter);
+  app.use(traktSyncRouter);
+
+  // ─── 404 / Errors ───────────────────────────────────
+  app.use((req, res) => {
+    res.status(404).json({ error: 'Not found' });
+  });
+
+  app.use((err, req, res, _next) => {
+    console.error(`[ERROR] ${req.method} ${req.path}: ${err.message}`);
+    if (res.headersSent) return;
+    res.status(500).json({ error: 'Internal server error' });
+  });
+
+  return app;
+}
+
+let healthCache = { at: 0, payload: null };
+
+async function readiness() {
+  if (healthCache.payload && Date.now() - healthCache.at < 10_000) {
+    return healthCache.payload;
+  }
+
+  const hasDb = !!process.env.DATABASE_URL;
+  const hasRedis = !!process.env.REDIS_URL;
+  const checks = {
+    status: 'ok',
+    healthy: true,
+    timestamp: new Date().toISOString(),
+    version: VERSION,
+    uptime: Math.round(process.uptime()),
+    db: null,
+    redis: null,
+    security: {
+      actionSecret: !!process.env.ACTION_SECRET,
+      configureToken: !!process.env.CONFIGURE_TOKEN,
+      publicUrl: !!process.env.PUBLIC_URL,
+      trustProxy: TRUST_PROXY === '1' || TRUST_PROXY === 'true'
+    }
+  };
+
+  if (hasDb) {
+    try {
+      await postgresPool.query('SELECT 1');
+      checks.db = true;
+    } catch {
+      checks.db = false;
+      checks.healthy = false;
+    }
+  }
+  if (hasRedis) {
+    try {
+      await redisClient.ping();
+      checks.redis = true;
+    } catch {
+      checks.redis = false;
+      checks.healthy = false;
+    }
+  }
+
+  healthCache = { at: Date.now(), payload: checks };
+  return checks;
+}
+
+export const app = createApp();

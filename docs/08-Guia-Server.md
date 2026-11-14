@@ -1,7 +1,7 @@
 # Guía completa del HomeServer
 
-> Última revisión: 2026-11-09
-> Entorno: Windows 11 + WSL2 (Ubuntu) + Docker Engine + addon unificado en Node.
+> Última revisión: 2026-11-11
+> Entorno: Windows 11 + WSL2 (Ubuntu) + Docker Engine + addon unificado en contenedor.
 
 ---
 
@@ -41,13 +41,20 @@ y por dentro consulta catálogos de Trakt, metadata de TMDB y streams de AIOStre
 | MediaFusion | `mediafusion` | http://localhost:3337 | http://IP_LAN:3337 | 3337 → 8000 |
 | AIOMetadata | `aiometadata` | http://localhost:3232 | http://IP_LAN:3232 | 3232 → 3232 |
 | AIOStreams | `aiostreams` | http://localhost:3338 | http://IP_LAN:3338 | 3338 → 3000 |
+| Addon unificado | `stremio-unified` | http://localhost:3334 | http://IP_LAN:3334 | 3334 → 3334 |
 | Cloudflare Tunnel | — | desactivado | — | — |
 
-### Addon unificado (no es un contenedor)
+### Addon unificado
+
+El addon **stremio-unified** corre como un contenedor más (`compose/unified.yml`).
+Se construye desde `.build/stremio-unified/Dockerfile` (Node 22 Alpine, usuario
+`node`, filesystem de solo lectura, `cap_drop: ALL` y healthcheck). Habla con
+AIOStreams/Comet/MediaFusion por nombre de servicio dentro de la red `homeserver`.
 
 | Servicio | URL | Cómo corre |
 |---|---|---|
-| stremio-unified | http://localhost:3334 | Proceso Node en Windows (`start-homeserver.bat`). Escucha en `0.0.0.0:3334`, por lo que la LAN accede directo; solo requiere regla de firewall (no portproxy). |
+| stremio-unified | http://localhost:3334 | Contenedor `stremio-unified` (build local). Expone `3334:3334`; para la LAN hace falta `portproxy` (lo configura `start-homeserver.bat`). |
+| stremio-unified (HTTPS) | https://IP_LAN:3443 | Mismo contenedor, `3443:3443`, con los certificados de `data/unified/certs` montados en `/certs` (solo lectura). |
 
 ### Bases de datos y cachés
 
@@ -58,7 +65,7 @@ y por dentro consulta catálogos de Trakt, metadata de TMDB y streams de AIOStre
 | `comet-db` | PostgreSQL 17 | Comet |
 | `mediafusion-db` | PostgreSQL 17 | MediaFusion |
 | `mediafusion-cache` | Redis 7 | MediaFusion |
-| `aiometadata-redis` | Redis 7 | AIOMetadata |
+| `aiometadata-redis` | Redis 8 | AIOMetadata |
 | `comet-db-data`, `mediafusion-db-data` | volúmenes externos | Datos persistentes |
 | `aiostreams-data` | volumen Docker | Config de AIOStreams |
 
@@ -83,9 +90,10 @@ HomeServer/
 │   ├── development.yml         # Homepage
 │   ├── trakt-sync.yml          # Build de .build/trakt-sync
 │   ├── catalog.yml             # Build de .build/trakt-catalog
+│   ├── unified.yml             # Build de .build/stremio-unified
 │   └── dns.yml                 # DNS opcional (no incluido por defecto)
 ├── .build/
-│   ├── stremio-unified/        # Addon unificado (Node/Express)
+│   ├── stremio-unified/        # Addon unificado (Node/Express + Dockerfile)
 │   ├── trakt-sync/             # Fuente del addon Trakt Sync
 │   ├── trakt-catalog/           # Overrides del addon Trakt Catalog
 │   └── dns-server/             # DNS en Python (resuelve "homeserver")
@@ -110,7 +118,7 @@ HomeServer/
 
 - Windows 11 con WSL2 y Ubuntu instalado.
 - Docker Engine dentro de WSL (no Docker Desktop).
-- Node.js 18+ en Windows (para el addon unificado).
+- Node.js 20+ **solo para desarrollo local** del addon (tests/lint). El addon en producción corre en su contenedor.
 - Git.
 
 Verificar:
@@ -184,17 +192,19 @@ D:\HomeServer\start-homeserver.bat
 El script se auto-eleva a administrador y hace:
 
 1. `wsl -u root service docker start`
-2. Elimina contenedores viejos y ejecuta `docker compose up -d`
-3. Configura `portproxy` para acceder desde la LAN
-4. Arranca el addon unificado en `:3334`
+2. `docker compose build stremio-unified` + `docker compose up -d --remove-orphans`
+   (idempotente: no borra contenedores ni volúmenes)
+3. Detiene un proceso Node viejo del addon si todavía ocupa `0.0.0.0:3334`
+4. Configura `portproxy` (incluye 3334 y 3443) para acceder desde la LAN
+5. Verifica que el contenedor `stremio-unified` esté corriendo (healthcheck)
 
 **Opción manual:**
 
 ```powershell
-wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml up -d --build"
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml build stremio-unified && docker compose -f compose/docker-compose.yml up -d"
 ```
 
-La primera vez tarda porque construye `trakt-sync` y `trakt-catalog`.
+La primera vez tarda porque construye `trakt-sync`, `trakt-catalog` y `stremio-unified`.
 
 ### 4.5 Firewall (una vez, como administrador)
 
@@ -202,19 +212,25 @@ La primera vez tarda porque construye `trakt-sync` y `trakt-catalog`.
 D:\HomeServer\scripts\firewall-rules.bat
 ```
 
-Abre los puertos `3000 3001 3232 3333 3334 3335 3336 3337 3338 8080 9000`.
+Abre los puertos `3000 3001 3232 3333 3334 3335 3336 3337 3338 3443 8080 9000`.
 Sin esto la TV no puede conectarse aunque `portproxy` esté configurado.
 
 ### 4.6 Addon unificado
 
-El `start-homeserver.bat` ya lo arranca oculto y deja logs en:
+El `start-homeserver.bat` lo construye y lo levanta como contenedor. Logs:
 
-```
-data\unified\unified.out.log
-data\unified\unified.err.log
+```powershell
+wsl docker logs -f stremio-unified
 ```
 
-Para desarrollo con hot-reload:
+Verificar salud:
+
+```powershell
+curl.exe -s http://localhost:3334/health/live
+curl.exe -s http://localhost:3334/health/ready
+```
+
+Para desarrollo con hot-reload (proceso Node local, sin contenedor):
 
 ```powershell
 D:\HomeServer\scripts\dev-unified.ps1
@@ -224,11 +240,13 @@ Para probarlo manualmente:
 
 ```powershell
 cd D:\HomeServer\.build\stremio-unified
-node src/index.js
+npm install
+$env:ENV_FILE = "..\..\.env.unified"; node src/index.js
 ```
 
-> El código usa `dotenv/config`, que carga `.env`, no `.env.unified`.
-> Para ejecución manual exportá las variables o usá `dev-unified.ps1`.
+> Para desarrollo local hace falta Node 20+. El contenedor ya trae Node 22 y lee
+> `.env.unified` vía `env_file` (opcional). Si ese archivo no existe, arranca con
+> valores por defecto y emite advertencias de seguridad.
 
 ---
 
@@ -247,10 +265,11 @@ D:\HomeServer\start-homeserver.bat
 wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml down"
 ```
 
-El addon unificado se detiene con:
+El `docker compose down` detiene también el contenedor `stremio-unified`. Para
+detener solo el addon:
 
 ```powershell
-Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force
+wsl docker stop stremio-unified
 ```
 
 ### Reiniciar un solo servicio
@@ -285,8 +304,8 @@ wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-co
 Addon unificado:
 
 ```powershell
-Get-Content D:\HomeServer\data\unified\unified.out.log -Tail 50 -Wait
-Get-Content D:\HomeServer\data\unified\unified.err.log -Tail 50
+wsl docker logs -f stremio-unified
+wsl docker logs --tail 100 stremio-unified
 ```
 
 ---
@@ -439,6 +458,12 @@ respaldo.
 
 > Cada cambio de configuración genera una URL nueva. Después de regenerarla hay
 > que reinstalar el addon en la TV (Stremio no actualiza la config instalada).
+>
+> Desde la v0.3.0 el `id` del addon es estable (`com.homeserver.stremio`). Si
+> tenías instalada una versión anterior, desinstalala y reinstalá una vez: así
+> Stremio no muestra dos addons duplicados. Los enlaces de acción de Trakt viejos
+> (sin firma) dejan de funcionar; solo por migración se puede poner
+> `ALLOW_LEGACY_ACTIONS=true` y luego volver a `false`.
 
 #### HTTPS local para instalar en la TV (sin dominio ni cuentas)
 
@@ -478,6 +503,12 @@ Después abrí la configuración por HTTPS:
 ```
 https://192-168-100-13.my.local-ip.co:3443/configure
 ```
+
+> En la versión dockerizada, `compose/unified.yml` monta `data/unified/certs`
+> en `/certs` (solo lectura) y fuerza `HTTPS_PORT=3443`, `TLS_CERT=/certs/fullchain.pem`
+> y `TLS_KEY=/certs/server.key`. Las rutas de Windows del `.env.unified` quedan
+> para ejecución local con `dev-unified.ps1`. Si faltan los certificados, el
+> contenedor arranca igual y solo desactiva HTTPS con una advertencia.
 
 Generá el enlace y usalo en la TV: `stremio://192-168-100-13.my.local-ip.co:3443/<config>/manifest.json`.
 
@@ -523,6 +554,11 @@ SERVER_URL=http://192.168.100.13:3334
 TRAKT_CLIENT_ID=<client id de la app>
 TRAKT_CLIENT_SECRET=
 TRAKT_REDIRECT_URI=http://localhost:3334/auth/trakt/callback
+# Obligatorio en producción: firma HMAC de las acciones de Trakt.
+ACTION_SECRET=<openssl rand -hex 32>
+# Opcional: URL pública si hay túnel/proxy (tiene prioridad sobre SERVER_URL).
+PUBLIC_URL=
+TRUST_PROXY=1
 ```
 
 Para actualizar las credenciales y reiniciar el addon en un paso:
@@ -532,7 +568,7 @@ Para actualizar las credenciales y reiniciar el addon en un paso:
 ```
 
 El script pide el Client ID (y opcionalmente el Secret), actualiza
-`.env.unified`, reinicia el proceso de `:3334` y consulta
+`.env.unified`, reinicia el contenedor de `:3334` y consulta
 `/auth/trakt/diagnose`. Si Trakt no reconoce el Client ID, lo indica antes de
 que abras la página de error.
 
@@ -586,10 +622,26 @@ npm test -- tests/auth.test.js
 
 El script usa `node --experimental-vm-modules` porque el proyecto es ESM.
 
+Estado actual: **23 tests** (config, firma HMAC, manifest, rutas HTTP y Trakt API).
+
+Lint (ESLint 8, configuración en `.eslintrc.cjs`):
+
+```powershell
+cd D:\HomeServer\.build\stremio-unified
+npm run lint
+```
+
+Validar que la imagen Docker compila:
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml build stremio-unified"
+```
+
 ### 8.2 Health checks
 
 ```powershell
-curl.exe -s http://localhost:3334/health
+curl.exe -s http://localhost:3334/health/live    # liveness (sin IO)
+curl.exe -s http://localhost:3334/health/ready   # readiness (DB/Redis si están configurados)
 curl.exe -s http://localhost:3334/manifest.json
 curl.exe -s http://localhost:3333/health
 curl.exe -s http://localhost:3336/health
@@ -815,20 +867,29 @@ Si devuelve `200`, el problema es solo el bloqueo de Stremio. Soluciones:
 ### El addon unificado no arranca
 
 ```powershell
-Get-Content D:\HomeServer\data\unified\unified.err.log -Tail 50
+wsl docker logs --tail 50 stremio-unified
+wsl docker inspect --format "{{.State.Health.Status}}" stremio-unified
 ```
 
-Causas típicas: `node` no está en PATH, `.env.unified` no existe, o el puerto
-3334 ya está ocupado:
+Causas típicas: `.env.unified` con valores inválidos, `ACTION_SECRET` ausente
+(solo advertir), o el puerto 3334 ya está ocupado:
 
 ```powershell
 Get-NetTCPConnection -LocalPort 3334 -State Listen
 ```
 
-### Puerto 3334 ocupado
+Si el puerto lo ocupa un proceso Node viejo de una instalación anterior:
 
 ```powershell
-Get-Process node | Stop-Process -Force
+Get-NetTCPConnection -LocalPort 3334 -State Listen -ErrorAction SilentlyContinue |
+  ForEach-Object { $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
+    if ($p -and $p.ProcessName -eq 'node') { Stop-Process -Id $p.Id -Force } }
+```
+
+Luego recreá el contenedor:
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml up -d --force-recreate stremio-unified"
 ```
 
 ---
@@ -848,6 +909,12 @@ wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-co
 
 ```powershell
 wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml up -d --build trakt-sync trakt-catalog"
+```
+
+Addon unificado (tras cambiar código o dependencias):
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml build stremio-unified && docker compose -f compose/docker-compose.yml up -d stremio-unified"
 ```
 
 ### Backup
@@ -897,13 +964,16 @@ wsl docker builder prune
 - [x] trakt-sync y trakt-catalog
 - [x] AIOStreams self-hosted
 - [x] Addon unificado: catálogos, metadata, streams y acciones Trakt
-- [x] Tests del addon unificado (`npm test`)
+- [x] Addon unificado dockerizado (`compose/unified.yml`) con healthcheck y hardening
+- [x] Tests del addon unificado (`npm test`: 23 tests) y lint (`npm run lint`)
+- [x] Acciones Trakt firmadas con HMAC + expiración
+- [x] `helmet` + CSP, compresión, rate limit y límite de body
 - [x] Backup/restore con dumps de PostgreSQL
 
 ### Pendiente / mejoras
 
-- [ ] Dockerizar el addon unificado (`compose/unified.yml`, Etapa 6)
-- [ ] Ampliar la suite de tests (health, manifest, cache, stream proxy, config)
+- [ ] Rotar claves y limpiar el historial Git (SEC-03; requiere confirmación del usuario)
+- [ ] Config por `configId` cifrada en servidor, sin secretos en la URL (SEC-01, Fase A)
 - [ ] Resolver el cache check de Real-Debrid en MediaFusion (`instantAvailability` deshabilitado)
 - [ ] Acceso remoto (Tailscale o dominio + Cloudflare Tunnel)
 - [ ] Backups automáticos programados (Task Scheduler)

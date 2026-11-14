@@ -1,4 +1,10 @@
-const CATALOG_TYPES = [
+import { readFileSync } from 'node:fs';
+
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
+export const ADDON_ID = 'com.homeserver.stremio';
+
+export const CATALOG_TYPES = [
   { id: 'trending_movies', type: 'movie', name: 'Tendencias - Películas' },
   { id: 'trending_series', type: 'series', name: 'Tendencias - Series' },
   { id: 'popular_movies', type: 'movie', name: 'Populares - Películas' },
@@ -11,9 +17,11 @@ const CATALOG_TYPES = [
   { id: 'watched_series', type: 'series', name: 'Visto - Series' }
 ];
 
+const CATALOG_EXTRA = [{ name: 'skip', isRequired: false }];
+
 const BASE_MANIFEST = {
-  id: 'com.homeserver.stremio',
-  version: '0.2.0',
+  id: ADDON_ID,
+  version: pkg.version,
   name: 'HomeServer Unified',
   description: 'Catálogos Trakt, metadata en español y streams unificados',
   resources: ['catalog', 'meta', 'stream'],
@@ -22,9 +30,7 @@ const BASE_MANIFEST = {
     type: c.type,
     id: c.id,
     name: c.name,
-    extra: [
-      { name: 'skip', isRequired: false }
-    ]
+    extra: CATALOG_EXTRA
   })),
   idPrefixes: ['tt'],
   behaviorHints: {
@@ -33,6 +39,10 @@ const BASE_MANIFEST = {
   }
 };
 
+/**
+ * @param {string} serverUrl
+ * @returns {object}
+ */
 export function createManifest(serverUrl) {
   return {
     ...BASE_MANIFEST,
@@ -46,44 +56,28 @@ export function createManifest(serverUrl) {
   };
 }
 
-function decodeConfig(raw) {
-  try {
-    const decoded = decodeURIComponent(raw);
-    if (decoded.startsWith('{')) return JSON.parse(decoded);
-    return JSON.parse(Buffer.from(decoded, 'base64').toString('utf8'));
-  } catch {
-    return {};
-  }
-}
-
-export function createConfiguredManifest(serverUrl, rawConfig) {
-  const config = decodeConfig(rawConfig);
-  const selected = config.catalogs;
+/**
+ * Manifest con los catálogos elegidos. El `id` se mantiene estable para que
+ * Stremio no trate cada configuración como un addon distinto.
+ *
+ * @param {string} serverUrl
+ * @param {object} config configuración ya validada
+ * @returns {object}
+ */
+export function createConfiguredManifest(serverUrl, config = {}) {
+  const selected = Array.isArray(config.catalogs) ? config.catalogs : null;
   const catalogs = selected && selected.length > 0
-    ? CATALOG_TYPES.filter(c => selected.includes(c.id)).map(c => ({
-        type: c.type,
-        id: c.id,
-        name: c.name,
-        extra: [{ name: 'skip', isRequired: false }]
-      }))
-    : CATALOG_TYPES.map(c => ({
-        type: c.type,
-        id: c.id,
-        name: c.name,
-        extra: [{ name: 'skip', isRequired: false }]
-      }));
+    ? CATALOG_TYPES
+        .filter(c => selected.includes(c.id))
+        .map(c => ({ type: c.type, id: c.id, name: c.name, extra: CATALOG_EXTRA }))
+    : CATALOG_TYPES.map(c => ({ type: c.type, id: c.id, name: c.name, extra: CATALOG_EXTRA }));
 
   return {
     ...BASE_MANIFEST,
-    id: `com.homeserver.stremio.${rawConfig}`,
     catalogs,
     behaviorHints: {
       ...BASE_MANIFEST.behaviorHints,
-      configurationRequired: false,
-      configuration: {
-        type: 'link',
-        link: `${serverUrl}/${rawConfig}/configure`
-      }
+      configurationRequired: false
     }
   };
 }

@@ -1,21 +1,48 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import { postgresPool } from '../db/postgres.js';
-import { redisClient } from '../db/redis.js';
 import { getCached } from '../middleware/cache.js';
+import { serverBase } from '../config.js';
 
 const TRAKT_API = 'https://api.trakt.tv';
 const TRAKT_CLIENT_ID = process.env.TRAKT_CLIENT_ID;
 const TRAKT_CLIENT_SECRET = process.env.TRAKT_CLIENT_SECRET;
-const SERVER_URL = process.env.SERVER_URL || `http://localhost:${parseInt(process.env.PORT || '3334', 10)}`;
+const SERVER_URL = serverBase();
 const CALLBACK_URL = `${SERVER_URL}/auth/trakt/callback`;
 const REDIRECT_URI = process.env.TRAKT_REDIRECT_URI || CALLBACK_URL;
 const AUTHORIZE_URL = process.env.TRAKT_AUTHORIZE_URL || 'https://auth.trakt.tv/oauth/authorize';
 const HAS_DB = !!process.env.DATABASE_URL;
+const TRAKT_TIMEOUT_MS = 12_000;
 
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 const router = Router();
+
+router.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+/** Escapa valores interpolados en HTML (evita XSS en páginas de error). */
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+}
+
+/**
+ * Los endpoints que canjean/refrescan tokens sólo deben ser accesibles desde
+ * la página de configuración. Si CONFIGURE_TOKEN está definido, se exige.
+ */
+function requireConfigureToken(req, res, next) {
+  const expected = process.env.CONFIGURE_TOKEN;
+  if (!expected) return next();
+  const provided = req.get('x-configure-token') || req.query.token;
+  if (provided !== expected) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  next();
+}
 
 // ─── Estado en memoria para los flujos OAuth ─────────────────────────
 // PKCE: state -> code_verifier (10 min)
@@ -170,11 +197,11 @@ function renderAuthError(check, clientId) {
   .tag{display:inline-block;background:rgba(232,93,93,.12);color:#f06f6f;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600}
   .ok{color:#7ad17a}
 </style></head><body><div class="box">
-  <p class="tag">${check.code}</p>
+  <p class="tag">${escapeHtml(check.code)}</p>
   <h1>Trakt rechazó la autenticación</h1>
-  <p>${check.message}</p>
-  <p>Client ID en uso: <code>${masked}</code></p>
-  <p>Redirect URI que envía este servidor: <code>${redirect}</code></p>
+  <p>${escapeHtml(check.message)}</p>
+  <p>Client ID en uso: <code>${escapeHtml(masked)}</code></p>
+  <p>Redirect URI que envía este servidor: <code>${escapeHtml(redirect)}</code></p>
   <hr style="border:none;border-top:1px solid #2a2a32;margin:22px 0">
   <h2 style="font-size:17px">Cómo arreglarlo</h2>
   <ol>
@@ -196,6 +223,7 @@ TRAKT_CLIENT_SECRET=</pre>
 
 async function fetchTrakt(url, options = {}) {
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(TRAKT_TIMEOUT_MS),
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -383,8 +411,8 @@ router.get('/callback', async (req, res) => {
     res.send(`
       <html><body style="font-family:sans-serif;padding:40px;background:#1a1a1a;color:#e0e0e0">
         <h2>Error de autenticación</h2>
-        <p>${err.message}</p>
-        <p><a href="${SERVER_URL}/configure">Volver a configuración</a></p>
+        <p>${escapeHtml(err.message)}</p>
+        <p><a href="${escapeHtml(SERVER_URL)}/configure">Volver a configuración</a></p>
       </body></html>
     `);
   }
@@ -529,7 +557,7 @@ router.get('/device/poll', async (req, res) => {
   }
 });
 
-router.post('/refresh', async (req, res) => {
+router.post('/refresh', requireConfigureToken, async (req, res) => {
   const { refresh_token, client_id, client_secret } = req.body;
   if (!refresh_token) {
     return res.status(400).json({ error: 'Missing refresh_token' });
@@ -601,7 +629,7 @@ router.get('/setup', (req, res) => {
   `);
 });
 
-router.post('/exchange', async (req, res) => {
+router.post('/exchange', requireConfigureToken, async (req, res) => {
   const { code, client_id, client_secret } = req.body;
   if (!code) return res.status(400).json({ error: 'Missing code' });
 

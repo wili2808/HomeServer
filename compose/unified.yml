@@ -1,0 +1,64 @@
+# ============================================================================
+# Addon Unificado (stremio-unified) - contenedor de producción
+# ============================================================================
+# Sustituye el proceso Node que antes lanzaba start-homeserver.bat.
+# Comparte la red `homeserver`, por eso habla con Comet/MediaFusion/AIOStreams
+# por nombre de servicio (no por localhost).
+
+services:
+  stremio-unified:
+    build:
+      context: ../.build/stremio-unified
+    image: homeserver-stremio-unified:local
+    container_name: stremio-unified
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    labels:
+      # Imagen construida localmente: Watchtower no puede actualizarla.
+      com.centurylinklabs.watchtower.enable: "false"
+    env_file:
+      - path: ../.env.unified
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: 3334
+      # Detrás de Caddy/Túnel hay que confiar en X-Forwarded-*.
+      TRUST_PROXY: "1"
+      # HTTPS local para instalar en la TV (certificados montados abajo).
+      HTTPS_PORT: 3443
+      TLS_CERT: /certs/fullchain.pem
+      TLS_KEY: /certs/server.key
+      # Backends internos de la red Docker.
+      AIOSTREAMS_URL: http://aiostreams:3000
+      COMET_URL: http://comet:8000
+      MEDIAFUSION_URL: http://mediafusion:8000
+    ports:
+      - "3334:3334"
+      - "3443:3443"
+    volumes:
+      # Solo lectura: los certificados locales del addon (si existen).
+      - ../data/unified/certs:/certs:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3334/health/live"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  default:
+    name: homeserver
+    external: true

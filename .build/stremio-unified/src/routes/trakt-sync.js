@@ -1,11 +1,15 @@
 import { Router } from 'express';
-import { invalidateCache } from '../middleware/cache.js';
+import { getCached, invalidateCache } from '../middleware/cache.js';
+import { clearWatchedCache } from '../api/trakt.js';
+import { hashConfig, hashToken, parseConfig } from '../config.js';
+import { signAction, verifyAction, actionExpiry, isActionExpired } from '../lib/actions.js';
 
 const router = Router();
 
 const TRAKT_API = 'https://api.trakt.tv';
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 const SILENT_VIDEO = 'https://cdn.jsdelivr.net/gh/ericvlog/material@main/stream1.mp4';
+const TRAKT_TIMEOUT_MS = 10_000;
 
 const STREAM_TYPES = {
   watched:           { icon: '✅', label: 'Marcar como Visto', desc: 'Marcar como visto en Trakt' },
@@ -25,25 +29,16 @@ const DEFAULT_ORDER = [
   'add_watchlist', 'remove_watchlist'
 ];
 
-// In-memory cache for user ratings (keyed by token prefix)
-let ratingsCache = { data: null, tokenPrefix: null, time: 0 };
-const RATINGS_CACHE_TTL = 5 * 60 * 1000;
-
 async function fetchUserRatings(token, clientId) {
-  const prefix = token.substring(0, 10);
-  const now = Date.now();
-  if (ratingsCache.tokenPrefix === prefix && ratingsCache.data && (now - ratingsCache.time) < RATINGS_CACHE_TTL) {
-    return ratingsCache.data;
-  }
+  const cacheKey = `ratings_${hashToken(token)}`;
+  return getCached(cacheKey, 5 * 60, async () => {
+    const headers = authHeaders(token, clientId);
+    const ratings = { movies: {}, episodes: {} };
 
-  const headers = authHeaders(token, clientId);
-  const ratings = { movies: {}, episodes: {} };
-
-  try {
     const [movieRes, showRes, epRes] = await Promise.all([
-      fetch(`${TRAKT_API}/sync/ratings/movies?limit=1000`, { headers }),
-      fetch(`${TRAKT_API}/sync/ratings/shows?limit=1000`, { headers }),
-      fetch(`${TRAKT_API}/sync/ratings/episodes?limit=1000`, { headers })
+      fetch(`${TRAKT_API}/sync/ratings/movies?limit=1000`, { headers, signal: AbortSignal.timeout(TRAKT_TIMEOUT_MS) }),
+      fetch(`${TRAKT_API}/sync/ratings/shows?limit=1000`, { headers, signal: AbortSignal.timeout(TRAKT_TIMEOUT_MS) }),
+      fetch(`${TRAKT_API}/sync/ratings/episodes?limit=1000`, { headers, signal: AbortSignal.timeout(TRAKT_TIMEOUT_MS) })
     ]);
 
     if (movieRes.ok) {
@@ -68,27 +63,27 @@ async function fetchUserRatings(token, clientId) {
       }
     }
 
-    ratingsCache = { data: ratings, tokenPrefix: prefix, time: now };
-  } catch (err) {
-    console.error('[TRAKT-RATINGS] Error:', err.message);
-  }
-
-  return ratings;
+    return ratings;
+  });
 }
 
 function authHeaders(token, clientId) {
   return {
     'Content-Type': 'application/json',
-    'Authorization': `Bearer ${token}`,
+    Authorization: `Bearer ${token}`,
     'trakt-api-version': '2',
     'trakt-api-key': clientId,
     'User-Agent': CHROME_UA,
-    'Accept': 'application/json'
+    Accept: 'application/json'
   };
 }
 
 async function callTrakt(method, path, body, token, clientId) {
-  const opts = { method, headers: authHeaders(token, clientId) };
+  const opts = {
+    method,
+    headers: authHeaders(token, clientId),
+    signal: AbortSignal.timeout(TRAKT_TIMEOUT_MS)
+  };
   if (body) opts.body = JSON.stringify(body);
   const res = await fetch(`${TRAKT_API}${path}`, opts);
   if (!res.ok) {
@@ -100,66 +95,94 @@ async function callTrakt(method, path, body, token, clientId) {
 }
 
 function parseId(type, id) {
-  const parts = id.split(':');
+  const parts = String(id).split(':');
   const imdbId = parts[0];
-  const season = parts[1] ? parseInt(parts[1]) : null;
-  const episode = parts[2] ? parseInt(parts[2]) : null;
+  const season = parts[1] ? parseInt(parts[1], 10) : null;
+  const episode = parts[2] ? parseInt(parts[2], 10) : null;
   return { imdbId, season, episode };
+}
+
+function isValidImdbId(value) {
+  return /^tt\d{5,10}$/.test(String(value || ''));
+}
+
+function buildActionUrl({ baseUrl, configHash, action, type, imdbId, season, episode, rating }) {
+  const exp = actionExpiry();
+  const sig = signAction({ configHash, action, type, imdbId, season, episode, rating, exp });
+  const params = new URLSearchParams({ action, type, imdbId });
+  if (season != null) params.set('season', String(season));
+  if (episode != null) params.set('episode', String(episode));
+  if (rating != null) params.set('rating', String(rating));
+  params.set('exp', String(exp));
+  params.set('sig', sig);
+  return `${baseUrl}?${params.toString()}`;
 }
 
 async function buildActions(config, type, id) {
   const { imdbId, season, episode } = parseId(type, id);
-  const order = config.streamOrder || DEFAULT_ORDER;
-  const baseUrl = `${config._serverUrl || ''}/${config._configB64 || ''}/trakt-action`;
-  const params = `type=${type}&imdbId=${imdbId}${season != null ? `&season=${season}` : ''}${episode != null ? `&episode=${episode}` : ''}`;
+  if (!isValidImdbId(imdbId)) return [];
+
+  const order = Array.isArray(config.streamOrder) && config.streamOrder.length
+    ? config.streamOrder
+    : DEFAULT_ORDER;
+  const rawConfig = config._configB64 || '';
+  const configHash = config._configHash || hashConfig(rawConfig);
+  const baseUrl = `${config._serverUrl || ''}${rawConfig ? `/${rawConfig}` : ''}/trakt-action`;
   const streams = [];
 
-  // Toggle defaults
   const enableRatings = config.enableRatings !== false;
-  const showCurrentRating = config.showCurrentRating || false;
+  const showCurrentRating = config.showCurrentRating === true;
   const enableRemoveRating = config.enableRemoveRating !== false;
 
-  // Fetch current rating if needed
   let currentRating = null;
   if (showCurrentRating && config.access_token) {
-    const ratings = await fetchUserRatings(config.access_token, config.clientId || config.client_id || process.env.TRAKT_CLIENT_ID);
+    const ratings = await fetchUserRatings(
+      config.access_token,
+      config.clientId || config.client_id || process.env.TRAKT_CLIENT_ID
+    );
     const isEpisode = episode != null && season != null;
-    if (isEpisode) {
-      currentRating = ratings.episodes[`${imdbId}:${season}:${episode}`] || null;
-    } else {
-      currentRating = ratings.movies[imdbId] || null;
-    }
+    currentRating = isEpisode
+      ? ratings.episodes[`${imdbId}:${season}:${episode}`] || null
+      : ratings.movies[imdbId] || null;
   }
+
+  const urlFor = (action, extra = {}) => buildActionUrl({
+    baseUrl,
+    configHash,
+    action,
+    type,
+    imdbId,
+    season,
+    episode,
+    ...extra
+  });
 
   for (const action of order) {
     const st = STREAM_TYPES[action];
     if (!st) continue;
 
-    // current_rating — show only if user has a rating
     if (action === 'current_rating') {
       if (!showCurrentRating || !currentRating) continue;
       streams.push({
         name: st.icon,
         title: `${st.icon} Puntuación actual: ${currentRating}/10\nHaz clic para eliminar`,
-        url: `${baseUrl}?action=remove_rating&${params}`,
+        url: urlFor('remove_rating'),
         behaviorHints: { notWebReady: true }
       });
       continue;
     }
 
-    // remove_rating — gated by toggle
     if (action === 'remove_rating') {
       if (!enableRemoveRating) continue;
       streams.push({
         name: st.icon,
         title: `${st.icon} ${st.label}`,
-        url: `${baseUrl}?action=${action}&${params}`,
+        url: urlFor(action),
         behaviorHints: { notWebReady: true }
       });
       continue;
     }
 
-    // rating scale — gated by toggle
     if (action === 'rating') {
       if (!enableRatings) continue;
       for (let r = 2; r <= 10; r += 2) {
@@ -167,20 +190,19 @@ async function buildActions(config, type, id) {
         streams.push({
           name: st.icon,
           title: `${stars}\n${r}/10`,
-          url: `${baseUrl}?action=rate&rating=${r}&${params}`,
+          url: urlFor('rate', { rating: r }),
           behaviorHints: { notWebReady: true }
         });
       }
       continue;
     }
 
-    // season_watched only makes sense for episodes
     if (action === 'season_watched' && episode == null) continue;
 
     streams.push({
       name: st.icon,
       title: `${st.icon} ${st.label}${action === 'season_watched' ? ` (S${season})` : ''}`,
-      url: `${baseUrl}?action=${action}&${params}`,
+      url: urlFor(action),
       behaviorHints: { notWebReady: true }
     });
   }
@@ -191,7 +213,6 @@ async function buildActions(config, type, id) {
 async function processAction(action, type, imdbId, token, clientId, rating, season, episode, opts = {}) {
   const { keepLatestWatched, autoMarkPlayed } = opts;
 
-  // Helper to remove old watched entries (for keepLatestWatched)
   async function removeOldWatched() {
     if (episode != null && season != null) {
       await callTrakt('POST', '/sync/history/remove', {
@@ -224,22 +245,13 @@ async function processAction(action, type, imdbId, token, clientId, rating, seas
       break;
     }
     case 'unwatched': {
-      if (episode != null && season != null) {
-        await callTrakt('POST', '/sync/history/remove', {
-          shows: [{ ids: { imdb: imdbId }, seasons: [{ number: season, episodes: [{ number: episode }] }] }]
-        }, token, clientId);
-      } else {
-        await callTrakt('POST', '/sync/history/remove', {
-          movies: [{ ids: { imdb: imdbId } }]
-        }, token, clientId);
-      }
+      await removeOldWatched();
       break;
     }
     case 'season_watched': {
       if (season != null) {
-        const now = new Date().toISOString();
         await callTrakt('POST', '/sync/history', {
-          shows: [{ ids: { imdb: imdbId }, seasons: [{ number: season, episodes: [{ watched_at: now }] }] }]
+          shows: [{ ids: { imdb: imdbId }, seasons: [{ number: season }] }]
         }, token, clientId);
       }
       break;
@@ -252,7 +264,7 @@ async function processAction(action, type, imdbId, token, clientId, rating, seas
       break;
     }
     case 'rate': {
-      const r = parseInt(rating);
+      const r = parseInt(rating, 10);
       if (!r || r < 1 || r > 10) break;
 
       if (keepLatestWatched) await removeOldWatched();
@@ -308,35 +320,44 @@ async function processAction(action, type, imdbId, token, clientId, rating, seas
   }
 }
 
-// Action handler route — called when user clicks an action stream
+// Action handler route — called when user clicks an action stream.
+// La URL viene firmada por buildActions (HMAC + expiración).
 router.get('/:config/trakt-action', async (req, res) => {
-  const { action, type, imdbId, rating, season, episode } = req.query;
+  const { action, type, imdbId, rating, season, episode, exp, sig } = req.query;
+
   if (!action || !imdbId) return res.redirect(SILENT_VIDEO);
+  if (!isValidImdbId(imdbId)) return res.status(400).send('Invalid imdb id');
+  if (type !== 'movie' && type !== 'series') return res.status(400).send('Invalid type');
 
-  // Decode config to get tokens
-  let configObj = {};
-  try {
-    const decoded = decodeURIComponent(req.params.config);
-    const buf = decoded.startsWith('{') ? decoded : Buffer.from(decoded, 'base64').toString('utf8');
-    configObj = JSON.parse(buf);
-  } catch {}
+  const configHash = hashConfig(req.params.config);
+  const signatureOk = verifyAction(
+    { configHash, action, type, imdbId, season, episode, rating, exp },
+    sig
+  );
+  const legacyAllowed = process.env.ALLOW_LEGACY_ACTIONS === 'true' || process.env.ALLOW_LEGACY_ACTIONS === '1';
 
-  const token = configObj.access_token;
-  const clientId = configObj.clientId || configObj.client_id || process.env.TRAKT_CLIENT_ID;
+  if (!signatureOk && !legacyAllowed) {
+    return res.status(403).send('Invalid or expired action link');
+  }
+  if (signatureOk && isActionExpired(exp)) {
+    return res.status(403).send('Expired action link');
+  }
+
+  // La config se decodifica para obtener el token; nunca se loguea.
+  const { config } = parseConfig(req.params.config);
+  const token = config.access_token;
+  const clientId = config.clientId || config.client_id || process.env.TRAKT_CLIENT_ID;
 
   if (token && clientId) {
-    const s = season ? parseInt(season) : null;
-    const e = episode ? parseInt(episode) : null;
+    const s = season ? parseInt(season, 10) : null;
+    const e = episode ? parseInt(episode, 10) : null;
     processAction(action, type, imdbId, token, clientId, rating, s, e, {
-      keepLatestWatched: configObj.keepLatestWatched || false,
-      autoMarkPlayed: configObj.autoMarkPlayed !== false
+      keepLatestWatched: config.keepLatestWatched === true,
+      autoMarkPlayed: config.autoMarkPlayed !== false
     })
       .then(() => {
-        const prefix = token.substring(0, 10);
-        invalidateCache(`watched_${prefix}`);
-        if (action === 'rate' || action === 'remove_rating') {
-          ratingsCache = { data: null, tokenPrefix: null, time: 0 };
-        }
+        clearWatchedCache(token);
+        invalidateCache(`ratings_${hashToken(token)}`);
       })
       .catch(err => console.error(`[TRAKT-ACTION] ${action} error: ${err.message}`));
   }

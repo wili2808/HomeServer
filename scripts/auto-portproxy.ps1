@@ -8,6 +8,8 @@
 
 $ports = @(
     @{Port=3333; Service="trakt-sync"},
+    @{Port=3334; Service="Stremio Unified (HTTP)"},
+    @{Port=3443; Service="Stremio Unified (HTTPS)"},
     @{Port=3335; Service="trakt-catalog"},
     @{Port=3336; Service="Comet"},
     @{Port=3337; Service="MediaFusion"},

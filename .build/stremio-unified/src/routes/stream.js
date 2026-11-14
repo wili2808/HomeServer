@@ -1,26 +1,37 @@
 import { Router } from 'express';
 import { getCached } from '../middleware/cache.js';
 import { buildActions } from './trakt-sync.js';
+import { parseConfig, hashConfig, publicBase, ALLOWED_BACKEND_OVERRIDE } from '../config.js';
 
 const router = Router();
 
 const AIOSTREAMS_BASE = process.env.AIOSTREAMS_URL || 'http://localhost:3338';
 const COMET_BASE = process.env.COMET_URL || 'http://localhost:3336';
 const MF_BASE = process.env.MEDIAFUSION_URL || 'http://localhost:3337';
-const SERVER_URL = process.env.SERVER_URL || `http://localhost:${parseInt(process.env.PORT || '3334', 10)}`;
 
 const STREAM_CACHE_TTL = 10 * 60;
-const SOURCE_TIMEOUT = 15000;
+const TOTAL_TIMEOUT = 12_000;
+const HEDGE_DELAY = 2_500;
+const USER_AGENT = 'HomeServerUnified/0.3 (+self-hosted)';
 
-function decodeConfig(configParam) {
+function isHttpUrl(value) {
   try {
-    const decoded = decodeURIComponent(configParam);
-    if (decoded.startsWith('{')) return JSON.parse(decoded);
-    const buf = Buffer.from(decoded, 'base64').toString('utf8');
-    return JSON.parse(buf);
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
   } catch {
-    return {};
+    return false;
   }
+}
+
+/**
+ * En producción no aceptamos backends arbitrarios desde la config (SSRF).
+ * El override queda sólo para desarrollo/LAN con ALLOW_BACKEND_OVERRIDE=true.
+ */
+function resolveBackend(configValue, fallback) {
+  if (configValue && ALLOWED_BACKEND_OVERRIDE() && isHttpUrl(configValue)) {
+    return configValue.replace(/\/+$/, '');
+  }
+  return fallback;
 }
 
 function deduplicate(streams) {
@@ -39,15 +50,15 @@ function buildAiostreamsUrl(config, type, id) {
   const uuid = config.aiostreamsConfig || '';
   const cfgB64 = config.aiostreamsB64 || '';
   if (!uuid || !cfgB64) return null;
-  return `${AIOSTREAMS_BASE}/stremio/${uuid}/${cfgB64}/stream/${type}/${id}.json`;
+  return `${AIOSTREAMS_BASE}/stremio/${uuid}/${cfgB64}/stream/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
 }
 
 async function fetchUrl(label, url, signal) {
   try {
-    const res = await fetch(url, { signal });
+    const res = await fetch(url, { signal, headers: { 'User-Agent': USER_AGENT } });
     if (!res.ok) return { label, streams: [], error: `HTTP ${res.status}` };
     const data = await res.json();
-    return { label, streams: data.streams || [] };
+    return { label, streams: Array.isArray(data.streams) ? data.streams : [] };
   } catch (err) {
     return { label, streams: [], error: err.name === 'AbortError' ? 'timeout' : err.message };
   }
@@ -62,50 +73,63 @@ async function queryAiostreams(config, type, id, signal) {
 async function queryFallback(config, type, id, signal) {
   const sources = [];
   if (config.useComet !== false) {
-    const cometUrl = config.cometUrl || COMET_BASE;
-    sources.push(fetchUrl('Comet', `${cometUrl}/stream/${type}/${id}.json`, signal));
+    const cometUrl = resolveBackend(config.cometUrl, COMET_BASE);
+    sources.push(fetchUrl('Comet', `${cometUrl}/stream/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`, signal));
   }
   if (config.useMediafusion !== false) {
-    const mfUrl = config.mediafusionUrl || MF_BASE;
-    sources.push(fetchUrl('MediaFusion', `${mfUrl}/stream/${type}/${id}.json`, signal));
+    const mfUrl = resolveBackend(config.mediafusionUrl, MF_BASE);
+    sources.push(fetchUrl('MediaFusion', `${mfUrl}/stream/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`, signal));
   }
-  if (sources.length === 0) return [];
+  if (sources.length === 0) return { streams: [] };
+
   const results = await Promise.allSettled(sources);
   const all = [];
   for (const r of results) {
     if (r.status === 'fulfilled') all.push(...r.value.streams);
   }
-  return all;
+  return { streams: all };
 }
 
-async function runWithTimeout(fn, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fn(controller.signal);
-  } finally {
-    clearTimeout(timer);
-  }
+function delay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('aborted'));
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('aborted'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 async function fetchStreams(config, type, id) {
-  // 1) Query AIOStreams first (primary). Each phase gets its own timeout so a
-  //    slow AIOStreams response cannot consume the fallback budget.
-  const aiostreams = await runWithTimeout(
-    signal => queryAiostreams(config, type, id, signal),
-    SOURCE_TIMEOUT
-  );
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TOTAL_TIMEOUT);
 
-  if (aiostreams.streams.length > 0) {
-    return aiostreams.streams;
+  try {
+    // AIOStreams es primario. El fallback se dispara en paralelo si AIOStreams
+    // tarda más de HEDGE_DELAY, para no sumar timeouts secuenciales.
+    const aiostreamsPromise = queryAiostreams(config, type, id, controller.signal)
+      .catch(err => ({ label: 'AIOStreams', streams: [], error: err.message }));
+
+    const hedgePromise = delay(HEDGE_DELAY, controller.signal)
+      .then(() => queryFallback(config, type, id, controller.signal))
+      .catch(() => ({ streams: [] }));
+
+    const aiostreams = await aiostreamsPromise;
+    if (aiostreams.streams.length > 0) {
+      controller.abort();
+      return deduplicate(aiostreams.streams);
+    }
+
+    const fallback = await hedgePromise;
+    return deduplicate(fallback.streams || []);
+  } finally {
+    clearTimeout(timer);
   }
-
-  // 2) Fallback to Comet/MF if AIOStreams returned nothing
-  const fallback = await runWithTimeout(
-    signal => queryFallback(config, type, id, signal),
-    SOURCE_TIMEOUT
-  );
-  return deduplicate(fallback);
 }
 
 // Unconfigured (public) — AIOStreams only
@@ -117,26 +141,44 @@ router.get('/stream/:type/:id.json', async (req, res) => {
     fetchStreams({}, type, id)
   );
 
+  res.set('Cache-Control', 'private, max-age=60');
   res.json({ streams });
 });
 
 // Configured stream (AIOStreams primary, Comet/MF fallback + Trakt actions)
 router.get('/:config/stream/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
-  const config = decodeConfig(req.params.config);
-  const cacheKey = `stream_${config.aiostreamsConfig || ''}_${config.aiostreamsB64 || ''}_${config.useComet !== false}_${config.useMediafusion !== false}_${config.cometUrl || ''}_${config.mediafusionUrl || ''}_${type}_${id}`;
+  const { config, error } = parseConfig(req.params.config);
+  if (error) {
+    return res.status(400).json({ streams: [], error: 'Invalid configuration' });
+  }
+
+  const configHash = hashConfig(req.params.config);
+  const backendKey = [
+    config.aiostreamsConfig || '',
+    config.aiostreamsB64 ? hashConfig(config.aiostreamsB64) : '',
+    config.useComet !== false,
+    config.useMediafusion !== false,
+    config.cometUrl || '',
+    config.mediafusionUrl || ''
+  ].join('_');
+  const cacheKey = `stream_${configHash}_${hashConfig(backendKey)}_${type}_${id}`;
 
   const videoStreams = await getCached(cacheKey, STREAM_CACHE_TTL, () =>
     fetchStreams(config, type, id)
   );
 
-  // Inject server URL and raw config for action URL building
-  config._serverUrl = SERVER_URL;
+  // Base pública real (proxy/túnel) y hash para firmar acciones.
+  config._serverUrl = publicBase(req);
+  config._configHash = configHash;
+  // La config cruda viaja en la ruta; buildActions la necesita para construir
+  // URLs /:config/trakt-action firmadas.
   config._configB64 = req.params.config;
 
   // Add Trakt action streams if user has an access token
   const actionStreams = config.access_token ? await buildActions(config, type, id) : [];
 
+  res.set('Cache-Control', 'private, max-age=60');
   res.json({ streams: [...videoStreams, ...actionStreams] });
 });
 

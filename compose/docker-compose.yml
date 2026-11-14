@@ -12,6 +12,7 @@ include:
   - development.yml
   - trakt-sync.yml
   - catalog.yml
+  - unified.yml
 
 volumes:
   portainer_data:

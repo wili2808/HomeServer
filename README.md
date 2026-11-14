@@ -27,6 +27,7 @@ Este proyecto debe poder migrarse a otra PC, Mini PC, Raspberry Pi, VPS o servid
 | Infraestructura | Portainer, Caddy, Cloudflare Tunnel               | ✅ |
 | Multimedia      | Comet, trakt-sync, trakt-catalog (custom build)   | ✅ |
 |                 | MediaFusion, AIOMetadata                          | ✅ |
+| Addon Stremio   | stremio-unified (custom build)                    | ✅ |
 
 | Dashboard       | Homepage                                          | ✅ |
 | Monitorización  | Watchtower, Uptime Kuma                           | ✅ |
@@ -56,7 +57,7 @@ Docker Engine
 │
 ├── Dashboard
 │   ├── Homepage        (:3000 — lanzador de servicios)
-│   └── stremio-unified (:3334 — addon todo-en-uno)
+│   └── stremio-unified (:3334 — addon todo-en-uno, contenedor propio) ✅
 │
 └── Monitorización
     ├── Watchtower      (actualización automática)
@@ -72,8 +73,12 @@ HomeServer/
 ├── compose/                    # Stacks de servicios (Docker Compose)
 │   ├── docker-compose.yml      ← Orquestador principal
 │   ├── infrastructure.yml      # Portainer, Caddy, Cloudflare
-│   ├── media.yml               # Comet, MediaFusion, AIOMetadata...
+│   ├── media.yml               # Comet, MediaFusion, AIOStreams
+│   ├── metadata.yml            # AIOMetadata
 │   ├── monitoring.yml          # Watchtower, Uptime Kuma
+│   ├── trakt-sync.yml          # Build de .build/trakt-sync
+│   ├── catalog.yml             # Build de .build/trakt-catalog
+│   ├── unified.yml             # Build de .build/stremio-unified
 │   └── development.yml         # Homepage, herramientas dev
 ├── configs/                    # Configuraciones montadas en contenedores
 │   ├── caddy/
@@ -91,12 +96,16 @@ HomeServer/
 │   ├── 02-Arquitectura.md
 │   ├── 03-Servicios.md
 │   ├── 04-Backups.md
-│   └── 05-Seguridad.md
+│   ├── 05-Seguridad.md
+│   ├── 08-Guia-Server.md
+│   └── 09-Auditoria.md
 ├── .github/                    # GitHub Actions (futuro)
 ├── .build/                     # Dockerfiles personalizados (build local)
+│   ├── stremio-unified/        #   addon unificado (Node/Express + Dockerfile)
 │   └── trakt-catalog/          #   trakt-catalog con catálogos Watched History
 ├── docker-compose.yml          # Thin wrapper → incluye compose/docker-compose.yml
 ├── .env.example                # Template de variables de entorno
+├── .env.unified.example        # Template del addon unificado
 ├── .gitignore
 ├── Makefile                    # Comandos rápidos
 └── README.md
@@ -111,7 +120,8 @@ En Windows (WSL2 + Docker Engine):
 ```powershell
 Copy-Item .env.example .env          # editar con tus credenciales
 Copy-Item .env compose\.env          # Compose lee su .env desde compose/
-.\start-homeserver.bat               # Docker + servicios + portproxy + addon
+Copy-Item .env.unified.example .env.unified   # editar: Trakt, TMDB, ACTION_SECRET
+.\start-homeserver.bat               # Docker + build del addon + servicios + portproxy
 ```
 
 O manualmente:
@@ -133,6 +143,17 @@ make logs      # ver logs en tiempo real
 make ps        # estado de los servicios
 make backup    # respaldar datos
 make restore   # restaurar datos
+```
+
+Addon unificado (build y tests):
+
+```bash
+docker compose -f compose/docker-compose.yml build stremio-unified
+docker compose -f compose/docker-compose.yml up -d stremio-unified
+
+cd .build/stremio-unified
+npm test
+npm run lint
 ```
 
 ---
@@ -185,7 +206,7 @@ Todos esos archivos se mantienen únicamente en la máquina local.
 
 ## Estado
 
-🚧 Proyecto en desarrollo — Comet, MediaFusion, AIOStreams, addons Trakt y el addon unificado funcionales. Ver `docs/06-Progreso.md` para la bitácora y `docs/08-Guia-Server.md` para la guía operativa.
+🚧 Proyecto en desarrollo — Comet, MediaFusion, AIOStreams, addons Trakt y el addon unificado (contenedor `stremio-unified`) funcionales. El addon incluye tests (`npm test`), lint, healthchecks y endurecimiento HTTP. Ver `docs/06-Progreso.md` para la bitácora, `docs/08-Guia-Server.md` para la guía operativa y `docs/09-Auditoria.md` para riesgos y pendientes.
 
 ---
 

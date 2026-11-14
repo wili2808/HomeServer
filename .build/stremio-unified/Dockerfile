@@ -1,21 +1,25 @@
-FROM node:18-slim AS deps
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --omit=dev
+# ============================================================================
+# HomeServer Unified Addon - imagen de producción
+# ============================================================================
+# Node 22 (LTS), usuario no-root, healthcheck y sin dependencias de build.
+# El lockfile se versiona para que `npm ci` sea reproducible.
 
-FROM node:18-slim AS build
+FROM node:22-alpine AS deps
 WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-COPY . .
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 
-FROM node:18-slim AS prod
+FROM node:22-alpine AS prod
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production \
+    PORT=3334
 COPY --from=deps /app/node_modules ./node_modules
-COPY --from=build /app/package.json ./
-COPY --from=build /app/src ./src
-COPY --from=build /app/public ./public
+COPY package.json ./
+COPY src ./src
+COPY public ./public
+USER node
 EXPOSE 3334
-ENTRYPOINT ["tini", "--"]
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3334/health/live || exit 1
 CMD ["node", "src/index.js"]
