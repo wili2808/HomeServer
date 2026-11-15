@@ -461,6 +461,12 @@ respaldo.
 > contenedor. Un enlace expirado es lo más común cuando Stremio mantiene la
 > lista de streams abierta mucho tiempo; desde la v0.3.1 la validez es de 7 días
 > (`ACTION_TTL_SECONDS`, configurable).
+>
+> **Checkmarks de vistos (junio 2026):** Trakt dejó de devolver el desglose de
+> temporadas/episodios en `/users/me/watched/shows` salvo que se pida
+> `extended=progress` (con tope de 100 ítems por página). El addon ya lo solicita
+> y pagina todo el historial; sin eso, las series se veían sin ✔️ aunque
+> estuvieran vistas en Trakt.
 
 #### HTTPS local para instalar en la TV (sin dominio ni cuentas)
 

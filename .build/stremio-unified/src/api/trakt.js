@@ -50,8 +50,12 @@ async function fetchAllPages(urlBuilder, headers, { maxPages = 10 } = {}) {
 
 export async function fetchWatchedShows(accessToken, clientId) {
   const cacheKey = `watched_shows_${hashToken(accessToken)}`;
+  // Trakt cambió sus endpoints "watched" (enforced desde junio 2026): por
+  // defecto ya NO devuelven el desglose de temporadas/episodios, solo el show.
+  // Hay que pedir extended=progress para recibir seasons[].episodes[] y poder
+  // marcar episodios vistos. Ese modo está limitado a 100 ítems por página.
   return getCached(cacheKey, WATCHED_CACHE_TTL, () => fetchAllPages(
-    page => `${TRAKT_API}/users/me/watched/shows?page=${page}&limit=100&extended=episodes`,
+    page => `${TRAKT_API}/users/me/watched/shows?page=${page}&limit=100&extended=progress`,
     authHeaders(accessToken, clientId)
   ), { useMemory: false });
 }
