@@ -11,8 +11,9 @@ services:
       - "3000:3000"
     environment:
       # gethomepage valida la cabecera Host y devuelve 400 si no está listada.
-      # Incluye el nombre interno para que Uptime Kuma (http://homepage:3000) funcione.
-      HOMEPAGE_ALLOWED_HOSTS: "homepage:3000,localhost:3000,127.0.0.1:3000,192.168.100.13:3000"
+      # Incluye el nombre interno (Uptime Kuma) y los hosts que llegan a través
+      # de Caddy (:8080), que reenvía el Host original.
+      HOMEPAGE_ALLOWED_HOSTS: "homepage:3000,localhost:3000,127.0.0.1:3000,192.168.100.13:3000,localhost:8080,127.0.0.1:8080,192.168.100.13:8080"
     volumes:
       - ../configs/homepage:/app/config
       - ../assets:/app/public/assets

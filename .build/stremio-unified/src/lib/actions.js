@@ -12,7 +12,25 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  */
 
 const DEV_SECRET = 'dev-only-action-secret-change-me';
-export const ACTION_TTL_SECONDS = 10 * 60;
+// Stremio conserva la lista de streams abierta (y puede reutilizar respuestas
+// cacheadas) durante mucho más que unos minutos. Con una TTL corta el usuario
+// veía los botones de Trakt pero al hacer clic recibía 403 "expired".
+// 7 días alcanza para cualquier sesión normal; el enlace sigue firmado y la
+// config (con el token) ya era parte de la URL, así que alargar la TTL no
+// expone nada nuevo. Se puede ajustar con ACTION_TTL_SECONDS (60 s a 30 días).
+const DEFAULT_ACTION_TTL_SECONDS = 7 * 24 * 60 * 60;
+const MIN_ACTION_TTL_SECONDS = 60;
+const MAX_ACTION_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+function resolveActionTtl() {
+  const raw = parseInt(process.env.ACTION_TTL_SECONDS || '', 10);
+  if (Number.isFinite(raw) && raw >= MIN_ACTION_TTL_SECONDS && raw <= MAX_ACTION_TTL_SECONDS) {
+    return raw;
+  }
+  return DEFAULT_ACTION_TTL_SECONDS;
+}
+
+export const ACTION_TTL_SECONDS = resolveActionTtl();
 
 function actionSecret() {
   const secret = process.env.ACTION_SECRET || '';

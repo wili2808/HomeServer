@@ -27,14 +27,6 @@
         icon: stremio
         href: http://{{HOST_IP}}:3232
         description: Metadata en español (TMDB, Fanart, etc.)
-    - trakt-catalog:
-        icon: trakt
-        href: http://{{HOST_IP}}:3335
-        description: Catálogos Trakt (Watchlist, History, etc.)
-    - trakt-sync:
-        icon: trakt
-        href: http://{{HOST_IP}}:3333
-        description: Marcar visto y calificar en Trakt
     - AIOStreams:
         icon: stremio
         href: http://{{HOST_IP}}:3338

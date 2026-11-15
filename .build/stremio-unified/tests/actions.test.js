@@ -1,6 +1,6 @@
 import { describe, it, expect } from '@jest/globals';
 import '../tests/setup.js';
-import { signAction, verifyAction, actionExpiry, isActionExpired } from '../src/lib/actions.js';
+import { signAction, verifyAction, actionExpiry, isActionExpired, ACTION_TTL_SECONDS } from '../src/lib/actions.js';
 
 const base = {
   configHash: 'abc123',
@@ -36,5 +36,11 @@ describe('action signatures', () => {
     expect(isActionExpired(actionExpiry(60))).toBe(false);
     expect(isActionExpired(1)).toBe(true);
     expect(isActionExpired('no-numero')).toBe(true);
+  });
+
+  it('usa una TTL larga por defecto para listas de Stremio abiertas', () => {
+    // Stremio puede reutilizar una lista de streams mucho después de pedirla.
+    expect(ACTION_TTL_SECONDS).toBeGreaterThanOrEqual(24 * 60 * 60);
+    expect(isActionExpired(actionExpiry())).toBe(false);
   });
 });

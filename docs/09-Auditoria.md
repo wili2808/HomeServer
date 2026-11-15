@@ -80,7 +80,7 @@ stremio-unified  ── contenedor Docker (antes: proceso Node en Windows)
         └── Redis/Postgres opcionales (por env; no hay servicio en Compose)
 
 Docker (WSL2): Comet + Postgres, MediaFusion + Postgres + Redis, AIOStreams,
-AIOMetadata + Redis, trakt-catalog + Postgres + Redis, trakt-sync, Caddy,
+AIOMetadata + Redis, stremio-unified, Caddy,
 Portainer, Homepage, Uptime Kuma, Watchtower.
 ```
 

@@ -3,6 +3,8 @@
 # ============================================================================
 # Incluye los stacks de servicios por fase.
 # Todos los servicios comparten la red 'homeserver'.
+# Los addons legacy trakt-sync (:3333) y trakt-catalog (:3335) se retiraron:
+# sus funciones las cubre stremio-unified (:3334).
 
 include:
   - infrastructure.yml
@@ -10,8 +12,6 @@ include:
   - metadata.yml
   - monitoring.yml
   - development.yml
-  - trakt-sync.yml
-  - catalog.yml
   - unified.yml
 
 volumes:

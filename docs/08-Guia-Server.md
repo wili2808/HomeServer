@@ -17,7 +17,7 @@ Tiene cuatro capas:
 |---|---|
 | Infraestructura | Portainer, Caddy, red Docker `homeserver` |
 | Streams | Comet, MediaFusion, AIOStreams |
-| Metadata y catálogos | AIOMetadata, trakt-catalog, trakt-sync |
+| Metadata y catálogos | AIOMetadata, addon unificado (Trakt integrado) |
 | Gestión | Homepage, Uptime Kuma, Watchtower, addon unificado |
 
 El addon **stremio-unified** (`:3334`) es un *facade*: expone un único manifiesto a Stremio
@@ -35,8 +35,6 @@ y por dentro consulta catálogos de Trakt, metadata de TMDB y streams de AIOStre
 | Homepage | `homepage` | http://localhost:3000 | http://IP_LAN:3000 | 3000 → 3000 |
 | Uptime Kuma | `uptime-kuma` | http://localhost:3001 | http://IP_LAN:3001 | 3001 → 3001 |
 | Caddy | `caddy` | http://localhost:8080 | http://IP_LAN:8080 | 8080 → 80 |
-| trakt-sync | `trakt-sync` | http://localhost:3333 | http://IP_LAN:3333 | 3333 → 7000 |
-| trakt-catalog | `trakt-catalog` | http://localhost:3335 | http://IP_LAN:3335 | 3335 → 7000 |
 | Comet | `comet` | http://localhost:3336 | http://IP_LAN:3336 | 3336 → 8000 |
 | MediaFusion | `mediafusion` | http://localhost:3337 | http://IP_LAN:3337 | 3337 → 8000 |
 | AIOMetadata | `aiometadata` | http://localhost:3232 | http://IP_LAN:3232 | 3232 → 3232 |
@@ -60,8 +58,6 @@ AIOStreams/Comet/MediaFusion por nombre de servicio dentro de la red `homeserver
 
 | Contenedor | Imagen | Para qué |
 |---|---|---|
-| `catalog-db` | PostgreSQL 16 | trakt-catalog |
-| `catalog-cache` | Redis 7 | trakt-catalog |
 | `comet-db` | PostgreSQL 17 | Comet |
 | `mediafusion-db` | PostgreSQL 17 | MediaFusion |
 | `mediafusion-cache` | Redis 7 | MediaFusion |
@@ -71,8 +67,8 @@ AIOStreams/Comet/MediaFusion por nombre de servicio dentro de la red `homeserver
 
 > `IP_LAN` en este repo es `192.168.100.13`. Si tu PC cambia de IP, actualizá
 > `.env` (`HOST_IP`), `compose/.env`, `compose/media.yml` (`HOST_URL`, `BASE_URL`),
-> `compose/metadata.yml` (`HOST_NAME`), `compose/trakt-sync.yml` (`SERVER_URL`),
-> `compose/catalog.yml` (`BASE_URL`), `configs/homepage/services.yaml` y `configs/caddy/Caddyfile`.
+> `compose/metadata.yml` (`HOST_NAME`), `configs/homepage/services.yaml` y
+> `configs/caddy/Caddyfile`.
 
 ---
 
@@ -88,14 +84,10 @@ HomeServer/
 │   ├── metadata.yml            # AIOMetadata + Redis
 │   ├── monitoring.yml          # Watchtower, Uptime Kuma
 │   ├── development.yml         # Homepage
-│   ├── trakt-sync.yml          # Build de .build/trakt-sync
-│   ├── catalog.yml             # Build de .build/trakt-catalog
 │   ├── unified.yml             # Build de .build/stremio-unified
 │   └── dns.yml                 # DNS opcional (no incluido por defecto)
 ├── .build/
 │   ├── stremio-unified/        # Addon unificado (Node/Express + Dockerfile)
-│   ├── trakt-sync/             # Fuente del addon Trakt Sync
-│   ├── trakt-catalog/           # Overrides del addon Trakt Catalog
 │   └── dns-server/             # DNS en Python (resuelve "homeserver")
 ├── configs/
 │   ├── caddy/Caddyfile         # Rutas del reverse proxy
@@ -159,7 +151,6 @@ Variables mínimas para que todo funcione:
 
 - `REAL_DEBRID_API_KEY`
 - `TMDB_API_KEY`
-- `TRAKT_CATALOG_CLIENT_ID` / `TRAKT_CATALOG_CLIENT_SECRET`
 - `COMET_DB_PASSWORD`
 - `AIOSTREAMS_SECRET_KEY` (64 caracteres hex)
 - `MEDIAFUSION_API_PASSWORD` / `MEDIAFUSION_SECRET_KEY`
@@ -204,7 +195,7 @@ El script se auto-eleva a administrador y hace:
 wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml build stremio-unified && docker compose -f compose/docker-compose.yml up -d"
 ```
 
-La primera vez tarda porque construye `trakt-sync`, `trakt-catalog` y `stremio-unified`.
+La primera vez tarda porque construye `stremio-unified`.
 
 ### 4.5 Firewall (una vez, como administrador)
 
@@ -212,7 +203,7 @@ La primera vez tarda porque construye `trakt-sync`, `trakt-catalog` y `stremio-u
 D:\HomeServer\scripts\firewall-rules.bat
 ```
 
-Abre los puertos `3000 3001 3232 3333 3334 3335 3336 3337 3338 3443 8080 9000`.
+Abre los puertos `3000 3001 3232 3334 3336 3337 3338 3443 8080 9000`.
 Sin esto la TV no puede conectarse aunque `portproxy` esté configurado.
 
 ### 4.6 Addon unificado
@@ -290,7 +281,7 @@ wsl docker compose -f compose/docker-compose.yml ps
 ```powershell
 wsl docker logs -f comet
 wsl docker logs -f mediafusion
-wsl docker logs -f trakt-catalog
+wsl docker logs -f stremio-unified
 wsl docker logs -f aiostreams
 wsl docker logs -f caddy
 ```
@@ -343,8 +334,6 @@ Monitores recomendados (usar nombres de contenedor, no localhost):
 | Comet | `http://comet:8000/health` |
 | MediaFusion | `http://mediafusion:8000/health` |
 | AIOMetadata | `http://aiometadata:3232/health` |
-| trakt-catalog | `http://trakt-catalog:7000/manifest.json` |
-| trakt-sync | `http://trakt-sync:7000/health` |
 | AIOStreams | `http://aiostreams:3000/manifest.json` |
 | HomeServer Unified | `http://192.168.100.13:3334/health` |
 
@@ -353,8 +342,6 @@ Monitores recomendados (usar nombres de contenedor, no localhost):
 | Addon | Página de configuración | Manifiesto |
 |---|---|---|
 | HomeServer Unified | `http://IP_LAN:3334/configure` | `http://IP_LAN:3334/manifest.json` |
-| trakt-sync | `http://IP_LAN:3333/configure` | `http://IP_LAN:3333/manifest.json` |
-| trakt-catalog | `http://IP_LAN:3335/configure` | `http://IP_LAN:3335/manifest.json` |
 | Comet | `http://IP_LAN:3336/configure` | `http://IP_LAN:3336/manifest.json` |
 | MediaFusion | `http://IP_LAN:3337/configure` | `http://IP_LAN:3337/manifest.json` |
 | AIOMetadata | `http://IP_LAN:3232/configure` | `http://IP_LAN:3232/manifest.json` |
@@ -372,8 +359,6 @@ Rutas útiles:
 |---|---|
 | `/app/*` | Frontend parcheado de MediaFusion |
 | `/comet/*` | Comet |
-| `/catalog/*` | trakt-catalog |
-| `/trakt/*` | trakt-sync |
 | `/metadata/*` | AIOMetadata |
 | `/aiostreams/*` | AIOStreams |
 | `/homepage/*` | Homepage |
@@ -464,6 +449,18 @@ respaldo.
 > Stremio no muestra dos addons duplicados. Los enlaces de acción de Trakt viejos
 > (sin firma) dejan de funcionar; solo por migración se puede poner
 > `ALLOW_LEGACY_ACTIONS=true` y luego volver a `false`.
+
+> **El addon viejo `trakt-sync` (`:3333`) se retiró del stack.** Era el upstream
+> *Trakt Sync & Rate v2.4.0* y su OAuth exige `client_secret`; las apps nuevas de
+> Trakt (PKCE/device flow) no muestran secret, así que nunca podría conectarse.
+> Lo mismo aplica a `trakt-catalog` (`:3335`): sus funciones ya están en el
+> unificado. Si quedaron instalados en Stremio, desinstalalos y dejá solo
+> `HomeServer Unified`.
+>
+> Si al hacer clic en “Marcar como Visto” ves un `403`, revisá los logs del
+> contenedor. Un enlace expirado es lo más común cuando Stremio mantiene la
+> lista de streams abierta mucho tiempo; desde la v0.3.1 la validez es de 7 días
+> (`ACTION_TTL_SECONDS`, configurable).
 
 #### HTTPS local para instalar en la TV (sin dominio ni cuentas)
 
@@ -556,6 +553,8 @@ TRAKT_CLIENT_SECRET=
 TRAKT_REDIRECT_URI=http://localhost:3334/auth/trakt/callback
 # Obligatorio en producción: firma HMAC de las acciones de Trakt.
 ACTION_SECRET=<openssl rand -hex 32>
+# Validez de los enlaces de acción (segundos). Default 604800 (7 días).
+ACTION_TTL_SECONDS=604800
 # Opcional: URL pública si hay túnel/proxy (tiene prioridad sobre SERVER_URL).
 PUBLIC_URL=
 TRUST_PROXY=1
@@ -583,15 +582,16 @@ Se pueden usar por separado, pero el unificado ya los orquesta:
 2. **AIOStreams** (`:3338`): configurar Real-Debrid, ordenar fuentes y copiar la URL de instalación.
 3. **Comet** (`:3336/configure`): Real-Debrid y scrapers.
 4. **MediaFusion** (`:3337/configure`): Real-Debrid y catálogos.
-5. **trakt-sync** (`:3333/configure`): OAuth con Trakt y acciones.
-6. **trakt-catalog** (`:3335/configure`): OAuth con Trakt y catálogos.
+
+> Los addons legacy **trakt-sync** (`:3333`) y **trakt-catalog** (`:3335`) se
+> retiraron del stack: las acciones de Trakt (visto, puntuar, watchlist) y los
+> catálogos de Trakt ya los cubre el unificado.
 
 ### 7.3 Orden recomendado en Stremio
 
-1. HomeServer Unified (catálogos + meta + streams)
+1. HomeServer Unified (catálogos + meta + streams + acciones de Trakt)
 2. AIOMetadata (si usás metadata por separado)
 3. AIOStreams / Comet / MediaFusion (como respaldo)
-4. trakt-sync (acciones de visto/puntuación)
 
 > Si usás el unificado, podés desinstalar los addons individuales para evitar
 > catálogos y streams duplicados. Cinemeta debe quedar desactivado si usás
@@ -643,7 +643,6 @@ wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-co
 curl.exe -s http://localhost:3334/health/live    # liveness (sin IO)
 curl.exe -s http://localhost:3334/health/ready   # readiness (DB/Redis si están configurados)
 curl.exe -s http://localhost:3334/manifest.json
-curl.exe -s http://localhost:3333/health
 curl.exe -s http://localhost:3336/health
 curl.exe -s http://localhost:3337/health
 curl.exe -s http://localhost:3232/health
@@ -666,7 +665,7 @@ Invoke-RestMethod http://localhost:3334/health | ConvertTo-Json -Depth 5
 Todos los addons deben devolver un JSON con `id`, `version`, `resources` y `catalogs`:
 
 ```powershell
-$addons = 3333,3334,3335,3336,3337,3232,3338
+$addons = 3334,3336,3337,3232,3338
 foreach ($p in $addons) {
     try {
         $m = Invoke-RestMethod "http://localhost:$p/manifest.json" -TimeoutSec 10
@@ -925,7 +924,7 @@ wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-co
 ### Actualizar los addons propios
 
 ```powershell
-wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml up -d --build trakt-sync trakt-catalog"
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml up -d --build stremio-unified"
 ```
 
 Addon unificado (tras cambiar código o dependencias):
@@ -978,7 +977,6 @@ wsl docker builder prune
 - [x] Comet con PostgreSQL, scrapers y background scraper
 - [x] MediaFusion API + worker (v6.0.0-beta.25)
 - [x] AIOMetadata en español
-- [x] trakt-sync y trakt-catalog
 - [x] AIOStreams self-hosted
 - [x] Addon unificado: catálogos, metadata, streams y acciones Trakt
 - [x] Addon unificado dockerizado (`compose/unified.yml`) con healthcheck y hardening

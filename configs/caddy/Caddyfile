@@ -19,12 +19,6 @@
     handle_path /uptime/* {
         reverse_proxy uptime-kuma:3001
     }
-    handle_path /catalog/* {
-        reverse_proxy trakt-catalog:7000
-    }
-    handle_path /trakt/* {
-        reverse_proxy trakt-sync:7000
-    }
     handle_path /metadata/* {
         reverse_proxy aiometadata:3232
     }

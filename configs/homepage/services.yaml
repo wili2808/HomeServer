@@ -30,14 +30,6 @@
         icon: stremio
         href: http://192.168.100.13:3232
         description: Metadata en español (TMDB, Fanart, etc.)
-    - trakt-catalog:
-        icon: trakt
-        href: http://192.168.100.13:3335
-        description: Catálogos Trakt (Watchlist, History, etc.)
-    - trakt-sync:
-        icon: trakt
-        href: http://192.168.100.13:3333
-        description: Marcar visto y calificar en Trakt
     - AIOStreams:
         icon: stremio
         href: http://192.168.100.13:3338

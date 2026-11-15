@@ -337,10 +337,12 @@ router.get('/:config/trakt-action', async (req, res) => {
   const legacyAllowed = process.env.ALLOW_LEGACY_ACTIONS === 'true' || process.env.ALLOW_LEGACY_ACTIONS === '1';
 
   if (!signatureOk && !legacyAllowed) {
-    return res.status(403).send('Invalid or expired action link');
+    console.warn(`[TRAKT-ACTION] rejected: invalid signature cfg=${configHash.slice(0, 8)} action=${action}`);
+    return res.status(403).send('Invalid action link');
   }
   if (signatureOk && isActionExpired(exp)) {
-    return res.status(403).send('Expired action link');
+    console.warn(`[TRAKT-ACTION] rejected: expired link cfg=${configHash.slice(0, 8)} action=${action} exp=${exp}`);
+    return res.status(403).send('Expired action link. Reopen the stream list and try again.');
   }
 
   // La config se decodifica para obtener el token; nunca se loguea.
