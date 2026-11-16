@@ -479,10 +479,21 @@ respaldo.
 > **Anti-duplicado en acciones:** la app de PC de Stremio abre el enlace de la
 > acción con `libmpv`, que hace varias peticiones seguidas (unos 3 `GET` por
 > clic). Para que un solo clic no registre varios “plays” en Trakt, una misma
-> acción se ignora si se repite dentro de `ACTION_DEDUPE_MS` (30 s por defecto).
+> acción se ignora si se repite dentro de `ACTION_DEDUPE_MS` (10 s por defecto).
+> La ventana es por acción y nota: cambiar la puntuación (2/10 → 8/10) sí se
+> aplica, solo se descartan los `GET` repetidos idénticos del mismo clic.
 > Los `HEAD` (sondeos de Stremio) responden `405` y nunca ejecutan la acción;
 > marcar/desmarcar seguido sí funciona porque cada acción distinta libera a las
 > demás del mismo ítem al completarse.
+>
+> **Puntuaciones:** se envían a `POST /sync/ratings` con `rated_at` (ahora) para
+> que Trakt conserve la fecha real del voto. Con “Marcar automáticamente como
+> visto al puntuar” activo, el primer voto agrega un play y los siguientes
+> cambios de nota dentro de 5 min (`AUTOMARK_WINDOW_MS`) no suman más plays.
+> Cada respuesta de `/sync/*` se loguea resumida (`added` / `deleted` /
+> `not_found`): si Trakt ignora un ítem se ve ahí, aunque responda `2xx`.
+> “Puntuación actual en Stremio” está desactivada por defecto; activala en
+> `/configure` si querés ver el ⭐ con tu nota en las acciones.
 >
 > **Caché:** el addon cachea en memoria (5 min) el historial de vistos y usa
 > *single-flight* para que varios pedidos simultáneos de la misma clave hagan una

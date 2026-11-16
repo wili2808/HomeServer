@@ -17,11 +17,17 @@ const TRAKT_TIMEOUT_MS = 10_000;
 // registrar la misma película/episodio varias veces en Trakt.
 const ACTION_DEDUPE_MS = (() => {
   const raw = parseInt(process.env.ACTION_DEDUPE_MS || '', 10);
-  return Number.isFinite(raw) && raw >= 0 ? raw : 30_000;
+  return Number.isFinite(raw) && raw >= 0 ? raw : 10_000;
 })();
 const MAX_TRACKED_ACTIONS = 5000;
 /** @type {Map<string, number>} acción -> timestamp del último procesamiento */
 const recentActions = new Map();
+
+// Puntuar con `autoMarkPlayed` agrega un play. Si el usuario cambia la
+// puntuación varias veces, no queremos un play por cada cambio.
+const AUTOMARK_WINDOW_MS = 5 * 60 * 1000;
+/** @type {Map<string, number>} ítem -> último auto-marcado como visto */
+const autoMarked = new Map();
 
 // El ítem va primero para poder limpiar "otras acciones" del mismo contenido
 // (marcar visto -> desmarcar enseguida debe funcionar).
@@ -69,6 +75,7 @@ function forgetOtherActions(prefix, keepKey) {
 /** Solo para tests. */
 export function resetActionDedupe() {
   recentActions.clear();
+  autoMarked.clear();
 }
 
 const STREAM_TYPES = {
@@ -148,10 +155,23 @@ async function callTrakt(method, path, body, token, clientId) {
   const res = await fetch(`${TRAKT_API}${path}`, opts);
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`Trakt ${res.status}: ${text.substring(0, 200)}`);
+    throw new Error(`Trakt ${method} ${path} -> ${res.status}: ${text.substring(0, 200)}`);
   }
   if (res.status === 204) return { success: true };
-  return res.json();
+  const data = await res.json();
+
+  // Trakt responde 2xx incluso cuando no encontró el ítem (lo informa en
+  // `not_found`) o cuando no agregó nada. Sin este log es imposible distinguir
+  // "se aplicó" de "se ignoró en silencio".
+  if (path.startsWith('/sync/')) {
+    const summary = {};
+    for (const key of ['added', 'deleted', 'not_found']) {
+      if (data?.[key]) summary[key] = data[key];
+    }
+    console.log(`[TRAKT] ${method} ${path} -> ${JSON.stringify(summary).slice(0, 240)}`);
+  }
+
+  return data;
 }
 
 function parseId(type, id) {
@@ -273,6 +293,8 @@ async function buildActions(config, type, id) {
 async function processAction(action, type, imdbId, token, clientId, rating, season, episode, opts = {}) {
   const { keepLatestWatched, autoMarkPlayed } = opts;
 
+  const itemKey = [type, imdbId, season ?? '', episode ?? ''].join('|');
+
   async function removeOldWatched() {
     if (episode != null && season != null) {
       await callTrakt('POST', '/sync/history/remove', {
@@ -283,6 +305,7 @@ async function processAction(action, type, imdbId, token, clientId, rating, seas
         movies: [{ ids: { imdb: imdbId } }]
       }, token, clientId);
     }
+    autoMarked.delete(itemKey);
   }
 
   async function markAsWatched() {
@@ -296,6 +319,15 @@ async function processAction(action, type, imdbId, token, clientId, rating, seas
         movies: [{ ids: { imdb: imdbId }, watched_at: now }]
       }, token, clientId);
     }
+    autoMarked.set(itemKey, Date.now());
+  }
+
+  // Igual que markAsWatched, pero sólo una vez por ítem/ventana: puntuar varias
+  // veces no debe sumar varios "plays".
+  async function autoMarkWatchedOnce() {
+    const last = autoMarked.get(itemKey);
+    if (last !== undefined && Date.now() - last < AUTOMARK_WINDOW_MS) return;
+    await markAsWatched();
   }
 
   switch (action) {
@@ -328,15 +360,16 @@ async function processAction(action, type, imdbId, token, clientId, rating, seas
       if (!r || r < 1 || r > 10) break;
 
       if (keepLatestWatched) await removeOldWatched();
-      if (autoMarkPlayed !== false) await markAsWatched();
+      if (autoMarkPlayed !== false) await autoMarkWatchedOnce();
 
+      const ratedAt = new Date().toISOString();
       if (episode != null && season != null) {
         await callTrakt('POST', '/sync/ratings', {
-          shows: [{ ids: { imdb: imdbId }, seasons: [{ number: season, episodes: [{ number: episode, rating: r }] }] }]
+          shows: [{ ids: { imdb: imdbId }, seasons: [{ number: season, episodes: [{ number: episode, rating: r, rated_at: ratedAt }] }] }]
         }, token, clientId);
       } else {
         await callTrakt('POST', '/sync/ratings', {
-          movies: [{ ids: { imdb: imdbId }, rating: r }]
+          movies: [{ ids: { imdb: imdbId }, rating: r, rated_at: ratedAt }]
         }, token, clientId);
       }
       break;
@@ -436,7 +469,7 @@ router.get('/:config/trakt-action', async (req, res) => {
           clearWatchedCache(token);
           invalidateCache(`ratings_${hashToken(token)}`);
           forgetOtherActions(prefix, key);
-          console.log(`[TRAKT-ACTION] ok cfg=${configHash.slice(0, 8)} action=${action} ${type}/${imdbId}${s != null ? `:${s}:${e}` : ''}`);
+          console.log(`[TRAKT-ACTION] ok cfg=${configHash.slice(0, 8)} action=${action}${rating ? ` rating=${rating}` : ''} ${type}/${imdbId}${s != null ? `:${s}:${e}` : ''}`);
         })
         .catch(err => {
           // Si falló, permitir reintento inmediato.

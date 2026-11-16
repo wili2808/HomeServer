@@ -172,6 +172,39 @@ describe('HTTP routes', () => {
     }
   });
 
+  it('puntuar envía la nota a Trakt y no suma un play por cada cambio', async () => {
+    const originalFetch = global.fetch;
+    const urls = [];
+    const bodies = [];
+    global.fetch = async (url, opts) => {
+      urls.push(String(url));
+      if (opts?.body) bodies.push(JSON.parse(opts.body));
+      return { ok: true, status: 201, json: async () => ({ added: { movies: 1 } }) };
+    };
+
+    try {
+      resetActionDedupe();
+      const raw = authedConfig('rate-token');
+      const imdbId = 'tt0111161';
+      const rate8 = signedActionUrl(raw, { imdbId, action: 'rate', rating: 8 });
+      const rate10 = signedActionUrl(raw, { imdbId, action: 'rate', rating: 10 });
+
+      await request(app).get(rate8).expect(302);
+      await new Promise(resolve => setTimeout(resolve, 60));
+      await request(app).get(rate10).expect(302);
+      await new Promise(resolve => setTimeout(resolve, 60));
+
+      const ratings = bodies.filter(b => b.movies?.[0]?.rating);
+      expect(ratings.map(b => b.movies[0].rating)).toEqual([8, 10]);
+      expect(ratings[0].movies[0].rated_at).toBeTruthy();
+      // autoMarkPlayed: dos puntuaciones seguidas no deben sumar dos plays.
+      expect(urls.filter(u => u.endsWith('/sync/history')).length).toBe(1);
+    } finally {
+      global.fetch = originalFetch;
+      resetActionDedupe();
+    }
+  });
+
   it('genera URLs de acción firmadas con la config en la ruta', async () => {
     const originalFetch = global.fetch;
     global.fetch = async () => ({ ok: true, json: async () => ({ streams: [] }) });
