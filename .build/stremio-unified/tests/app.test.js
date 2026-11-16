@@ -116,26 +116,7 @@ describe('HTTP routes', () => {
     }
   });
 
-  it('un GET con Range (sondeo del reproductor) no ejecuta la acción', async () => {
-    const originalFetch = global.fetch;
-    let calls = 0;
-    global.fetch = async () => {
-      calls += 1;
-      return { ok: true, status: 200, json: async () => ({}) };
-    };
-
-    try {
-      resetActionDedupe();
-      const raw = authedConfig('range-token');
-      await request(app).get(signedActionUrl(raw)).set('Range', 'bytes=0-1').expect(302);
-      expect(calls).toBe(0);
-    } finally {
-      global.fetch = originalFetch;
-      resetActionDedupe();
-    }
-  });
-
-  it('un clic repetido solo registra una vez en Trakt', async () => {
+  it('un clic repetido (varios GET de libmpv) solo registra una vez en Trakt', async () => {
     const originalFetch = global.fetch;
     const urls = [];
     global.fetch = async (url) => {
@@ -148,11 +129,43 @@ describe('HTTP routes', () => {
       const raw = authedConfig('dedupe-token');
       const url = signedActionUrl(raw);
 
+      // La app de PC (libmpv) hace varias peticiones seguidas por un clic.
       await request(app).get(url).expect(302);
-      await request(app).get(url).expect(302);
+      await request(app).get(url).set('Range', 'bytes=0-1').expect(302);
+      await request(app).get(url).set('Range', 'bytes=0-1').expect(302);
       await new Promise(resolve => setTimeout(resolve, 60));
 
-      expect(urls.filter(u => u.includes('/sync/history')).length).toBe(1);
+      expect(urls.filter(u => u.endsWith('/sync/history')).length).toBe(1);
+    } finally {
+      global.fetch = originalFetch;
+      resetActionDedupe();
+    }
+  });
+
+  it('permite desmarcar y volver a marcar seguido', async () => {
+    const originalFetch = global.fetch;
+    const urls = [];
+    global.fetch = async (url) => {
+      urls.push(String(url));
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    try {
+      resetActionDedupe();
+      const raw = authedConfig('toggle-token');
+      const imdbId = 'tt0068646';
+      const watched = signedActionUrl(raw, { imdbId });
+      const unwatched = signedActionUrl(raw, { imdbId, action: 'unwatched' });
+
+      await request(app).get(watched).expect(302);
+      await new Promise(resolve => setTimeout(resolve, 60));
+      await request(app).get(unwatched).expect(302);
+      await new Promise(resolve => setTimeout(resolve, 60));
+      await request(app).get(watched).expect(302);
+      await new Promise(resolve => setTimeout(resolve, 60));
+
+      expect(urls.filter(u => u.endsWith('/sync/history')).length).toBe(2);
+      expect(urls.filter(u => u.endsWith('/sync/history/remove')).length).toBe(1);
     } finally {
       global.fetch = originalFetch;
       resetActionDedupe();

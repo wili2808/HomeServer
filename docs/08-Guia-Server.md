@@ -476,11 +476,13 @@ respaldo.
 > Las respuestas de `meta` van con `Cache-Control: private, no-store` para que al
 > marcar/desmarcar no se siga viendo el estado viejo desde la caché del cliente.
 >
-> **Anti-duplicado en acciones:** Stremio PC sondea los streams con `HEAD` o con
-> `GET` + `Range` antes de abrirlos. Esos sondeos ya no ejecutan la acción
-> (el `HEAD` responde `405`) y, además, una misma acción se ignora si llega
-> repetida dentro de `ACTION_DEDUPE_MS` (120 s por defecto). Así un solo clic
-> registra un solo “play” en Trakt.
+> **Anti-duplicado en acciones:** la app de PC de Stremio abre el enlace de la
+> acción con `libmpv`, que hace varias peticiones seguidas (unos 3 `GET` por
+> clic). Para que un solo clic no registre varios “plays” en Trakt, una misma
+> acción se ignora si se repite dentro de `ACTION_DEDUPE_MS` (30 s por defecto).
+> Los `HEAD` (sondeos de Stremio) responden `405` y nunca ejecutan la acción;
+> marcar/desmarcar seguido sí funciona porque cada acción distinta libera a las
+> demás del mismo ítem al completarse.
 >
 > **Caché:** el addon cachea en memoria (5 min) el historial de vistos y usa
 > *single-flight* para que varios pedidos simultáneos de la misma clave hagan una

@@ -12,19 +12,25 @@ const SILENT_VIDEO = 'https://cdn.jsdelivr.net/gh/ericvlog/material@main/stream1
 const TRAKT_TIMEOUT_MS = 10_000;
 
 // Ventana anti-duplicado para las acciones.
-// La app de PC de Stremio a veces sondea la URL del stream (HEAD / GET con
-// Range) antes de abrirla o repite la navegación; sin esto un solo clic podía
-// registrar dos veces la misma película/episodio en Trakt.
+// La app de PC de Stremio abre la URL de la acción con libmpv y hace varias
+// peticiones seguidas (3 GET idénticos por clic); sin esto, un solo clic podía
+// registrar la misma película/episodio varias veces en Trakt.
 const ACTION_DEDUPE_MS = (() => {
   const raw = parseInt(process.env.ACTION_DEDUPE_MS || '', 10);
-  return Number.isFinite(raw) && raw >= 0 ? raw : 120_000;
+  return Number.isFinite(raw) && raw >= 0 ? raw : 30_000;
 })();
 const MAX_TRACKED_ACTIONS = 5000;
 /** @type {Map<string, number>} acción -> timestamp del último procesamiento */
 const recentActions = new Map();
 
+// El ítem va primero para poder limpiar "otras acciones" del mismo contenido
+// (marcar visto -> desmarcar enseguida debe funcionar).
 function actionKey({ configHash, action, type, imdbId, season, episode, rating }) {
-  return [configHash, action, type, imdbId, season ?? '', episode ?? '', rating ?? ''].join('|');
+  return [configHash, type, imdbId, season ?? '', episode ?? '', action, rating ?? ''].join('|');
+}
+
+function actionPrefix({ configHash, type, imdbId, season, episode }) {
+  return [configHash, type, imdbId, season ?? '', episode ?? '', ''].join('|');
 }
 
 /**
@@ -48,6 +54,16 @@ function isDuplicateAction(key) {
 
 function forgetAction(key) {
   recentActions.delete(key);
+}
+
+/**
+ * Al completar una acción, libera las demás acciones del mismo ítem para que
+ * marcar y desmarcar seguido no quede bloqueado por la ventana anti-duplicado.
+ */
+function forgetOtherActions(prefix, keepKey) {
+  for (const key of recentActions.keys()) {
+    if (key.startsWith(prefix) && key !== keepKey) recentActions.delete(key);
+  }
 }
 
 /** Solo para tests. */
@@ -405,13 +421,10 @@ router.get('/:config/trakt-action', async (req, res) => {
   if (token && clientId) {
     const s = season ? parseInt(season, 10) : null;
     const e = episode ? parseInt(episode, 10) : null;
-    // Un GET con Range es un sondeo del reproductor, no un clic.
-    const isProbe = Boolean(req.headers.range);
     const key = actionKey({ configHash, action, type, imdbId, season: s, episode: e, rating });
+    const prefix = actionPrefix({ configHash, type, imdbId, season: s, episode: e });
 
-    if (isProbe) {
-      console.log(`[TRAKT-ACTION] probe ignored cfg=${configHash.slice(0, 8)} action=${action} ${type}/${imdbId}`);
-    } else if (isDuplicateAction(key)) {
+    if (isDuplicateAction(key)) {
       console.log(`[TRAKT-ACTION] duplicate ignored cfg=${configHash.slice(0, 8)} action=${action} ${type}/${imdbId}`);
     } else {
       processAction(action, type, imdbId, token, clientId, rating, s, e, {
@@ -422,6 +435,7 @@ router.get('/:config/trakt-action', async (req, res) => {
           // El estado cambió: que la próxima ficha/catálogo no use datos viejos.
           clearWatchedCache(token);
           invalidateCache(`ratings_${hashToken(token)}`);
+          forgetOtherActions(prefix, key);
           console.log(`[TRAKT-ACTION] ok cfg=${configHash.slice(0, 8)} action=${action} ${type}/${imdbId}${s != null ? `:${s}:${e}` : ''}`);
         })
         .catch(err => {
