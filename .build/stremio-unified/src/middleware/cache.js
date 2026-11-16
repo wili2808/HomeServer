@@ -8,6 +8,21 @@ const DEFAULT_MEMORY_TTL_MS = 30 * 1000;
 /** @type {Map<string, {data: unknown, ts: number}>} */
 const memoryCache = new Map();
 
+/**
+ * Fetches en vuelo por clave. Stremio pide la misma metadata varias veces en
+ * paralelo (ficha + previews); sin esto cada request disparaba su propia
+ * llamada a Trakt/TMDB. Con single-flight se comparte una sola.
+ * @type {Map<string, Promise<unknown>>}
+ */
+const inflight = new Map();
+
+/**
+ * Generación global del caché. `invalidateCache` la incrementa para que un
+ * fetch que empezó antes de la invalidación no vuelva a escribir datos viejos
+ * (típico al marcar/desmarcar como visto).
+ */
+let generation = 0;
+
 const hasRedis = () => !!process.env.REDIS_URL && typeof redisClient.get === 'function';
 
 function memoryGet(key, ttlMs, now) {
@@ -44,6 +59,7 @@ function memorySet(key, data, now) {
  */
 export async function getCached(key, ttlSeconds, fetcher, { useRedis = true, useMemory = true } = {}) {
   const now = Date.now();
+  const gen = generation;
   const memoryTtl = Math.min(
     ttlSeconds ? ttlSeconds * 1000 : DEFAULT_MEMORY_TTL_MS,
     MAX_MEMORY_TTL_MS
@@ -67,7 +83,11 @@ export async function getCached(key, ttlSeconds, fetcher, { useRedis = true, use
     }
   }
 
-  const data = await fetcher();
+  const data = await fetchShared(key, fetcher);
+
+  // Si mientras se resolvía el fetch alguien invalidó el caché, no lo
+  // reescribimos: devolvemos el dato a quien lo pidió pero sin contaminar.
+  if (gen !== generation) return data;
 
   if (useRedis && ttlSeconds && hasRedis()) {
     try {
@@ -76,9 +96,25 @@ export async function getCached(key, ttlSeconds, fetcher, { useRedis = true, use
       // No bloquear la respuesta por un fallo de caché.
     }
   }
-  if (useMemory) memorySet(key, data, now);
+  if (useMemory) memorySet(key, data, Date.now());
 
   return data;
+}
+
+async function fetchShared(key, fetcher) {
+  const pending = inflight.get(key);
+  if (pending) return pending;
+
+  const promise = (async () => {
+    try {
+      return await fetcher();
+    } finally {
+      inflight.delete(key);
+    }
+  })();
+
+  inflight.set(key, promise);
+  return promise;
 }
 
 /**
@@ -88,6 +124,7 @@ export async function getCached(key, ttlSeconds, fetcher, { useRedis = true, use
  * @param {string} pattern prefijo de clave (sin `*`)
  */
 export function invalidateCache(pattern) {
+  generation += 1;
   for (const key of memoryCache.keys()) {
     if (key.startsWith(pattern)) memoryCache.delete(key);
   }
@@ -112,9 +149,16 @@ export function invalidateCache(pattern) {
 }
 
 export function clearMemoryCache() {
+  generation += 1;
   memoryCache.clear();
+  inflight.clear();
 }
 
 export function cacheStats() {
-  return { memoryEntries: memoryCache.size, maxMemoryEntries: MAX_MEMORY_ENTRIES, redis: hasRedis() };
+  return {
+    memoryEntries: memoryCache.size,
+    maxMemoryEntries: MAX_MEMORY_ENTRIES,
+    inflight: inflight.size,
+    redis: hasRedis()
+  };
 }

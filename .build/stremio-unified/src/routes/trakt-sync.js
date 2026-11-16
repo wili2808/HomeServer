@@ -11,6 +11,50 @@ const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
 const SILENT_VIDEO = 'https://cdn.jsdelivr.net/gh/ericvlog/material@main/stream1.mp4';
 const TRAKT_TIMEOUT_MS = 10_000;
 
+// Ventana anti-duplicado para las acciones.
+// La app de PC de Stremio a veces sondea la URL del stream (HEAD / GET con
+// Range) antes de abrirla o repite la navegación; sin esto un solo clic podía
+// registrar dos veces la misma película/episodio en Trakt.
+const ACTION_DEDUPE_MS = (() => {
+  const raw = parseInt(process.env.ACTION_DEDUPE_MS || '', 10);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 120_000;
+})();
+const MAX_TRACKED_ACTIONS = 5000;
+/** @type {Map<string, number>} acción -> timestamp del último procesamiento */
+const recentActions = new Map();
+
+function actionKey({ configHash, action, type, imdbId, season, episode, rating }) {
+  return [configHash, action, type, imdbId, season ?? '', episode ?? '', rating ?? ''].join('|');
+}
+
+/**
+ * Devuelve true si la acción ya se procesó dentro de la ventana. Si no, la
+ * registra para bloquear duplicados concurrentes.
+ */
+function isDuplicateAction(key) {
+  const now = Date.now();
+  if (ACTION_DEDUPE_MS > 0) {
+    const last = recentActions.get(key);
+    if (last !== undefined && now - last < ACTION_DEDUPE_MS) return true;
+  }
+  recentActions.delete(key);
+  recentActions.set(key, now);
+  if (recentActions.size > MAX_TRACKED_ACTIONS) {
+    const oldest = recentActions.keys().next().value;
+    if (oldest !== undefined) recentActions.delete(oldest);
+  }
+  return false;
+}
+
+function forgetAction(key) {
+  recentActions.delete(key);
+}
+
+/** Solo para tests. */
+export function resetActionDedupe() {
+  recentActions.clear();
+}
+
 const STREAM_TYPES = {
   watched:           { icon: '✅', label: 'Marcar como Visto', desc: 'Marcar como visto en Trakt' },
   unwatched:         { icon: '❌', label: 'Marcar como No Visto', desc: 'Quitar estado de visto en Trakt' },
@@ -320,6 +364,14 @@ async function processAction(action, type, imdbId, token, clientId, rating, seas
   }
 }
 
+// Acciones de Trakt: sólo se ejecutan con un GET real del usuario.
+// Stremio (PC) sondea streams con HEAD: Express rutea HEAD al handler GET, lo
+// que marcaba el contenido sin que el usuario hiciera clic. Se corta acá.
+router.head('/:config/trakt-action', (_req, res) => {
+  res.set('Allow', 'GET');
+  res.status(405).end();
+});
+
 // Action handler route — called when user clicks an action stream.
 // La URL viene firmada por buildActions (HMAC + expiración).
 router.get('/:config/trakt-action', async (req, res) => {
@@ -353,15 +405,31 @@ router.get('/:config/trakt-action', async (req, res) => {
   if (token && clientId) {
     const s = season ? parseInt(season, 10) : null;
     const e = episode ? parseInt(episode, 10) : null;
-    processAction(action, type, imdbId, token, clientId, rating, s, e, {
-      keepLatestWatched: config.keepLatestWatched === true,
-      autoMarkPlayed: config.autoMarkPlayed !== false
-    })
-      .then(() => {
-        clearWatchedCache(token);
-        invalidateCache(`ratings_${hashToken(token)}`);
+    // Un GET con Range es un sondeo del reproductor, no un clic.
+    const isProbe = Boolean(req.headers.range);
+    const key = actionKey({ configHash, action, type, imdbId, season: s, episode: e, rating });
+
+    if (isProbe) {
+      console.log(`[TRAKT-ACTION] probe ignored cfg=${configHash.slice(0, 8)} action=${action} ${type}/${imdbId}`);
+    } else if (isDuplicateAction(key)) {
+      console.log(`[TRAKT-ACTION] duplicate ignored cfg=${configHash.slice(0, 8)} action=${action} ${type}/${imdbId}`);
+    } else {
+      processAction(action, type, imdbId, token, clientId, rating, s, e, {
+        keepLatestWatched: config.keepLatestWatched === true,
+        autoMarkPlayed: config.autoMarkPlayed !== false
       })
-      .catch(err => console.error(`[TRAKT-ACTION] ${action} error: ${err.message}`));
+        .then(() => {
+          // El estado cambió: que la próxima ficha/catálogo no use datos viejos.
+          clearWatchedCache(token);
+          invalidateCache(`ratings_${hashToken(token)}`);
+          console.log(`[TRAKT-ACTION] ok cfg=${configHash.slice(0, 8)} action=${action} ${type}/${imdbId}${s != null ? `:${s}:${e}` : ''}`);
+        })
+        .catch(err => {
+          // Si falló, permitir reintento inmediato.
+          forgetAction(key);
+          console.error(`[TRAKT-ACTION] ${action} error: ${err.message}`);
+        });
+    }
   }
 
   res.redirect(SILENT_VIDEO);

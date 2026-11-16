@@ -3,9 +3,37 @@ import request from 'supertest';
 import '../tests/setup.js';
 import { hashConfig } from '../src/config.js';
 import { signAction, actionExpiry } from '../src/lib/actions.js';
+import { resetActionDedupe } from '../src/routes/trakt-sync.js';
 
 const config = { catalogs: ['trending_movies', 'watchlist_movies'], language: 'es' };
 const configParam = Buffer.from(JSON.stringify(config)).toString('base64url');
+
+function authedConfig(token) {
+  return Buffer.from(JSON.stringify({
+    access_token: token,
+    clientId: 'test-client',
+    language: 'es'
+  })).toString('base64url');
+}
+
+function signedActionUrl(configRaw, {
+  action = 'watched',
+  type = 'movie',
+  imdbId = 'tt0133093',
+  season = null,
+  episode = null,
+  rating = null
+} = {}) {
+  const exp = actionExpiry(60);
+  const sig = signAction({
+    configHash: hashConfig(configRaw), action, type, imdbId, season, episode, rating, exp
+  });
+  const params = new URLSearchParams({ action, type, imdbId, exp: String(exp), sig });
+  if (season != null) params.set('season', String(season));
+  if (episode != null) params.set('episode', String(episode));
+  if (rating != null) params.set('rating', String(rating));
+  return `/${configRaw}/trakt-action?${params.toString()}`;
+}
 
 let app;
 
@@ -68,6 +96,67 @@ describe('HTTP routes', () => {
   it('devuelve 404 JSON', async () => {
     const res = await request(app).get('/ruta-inexistente').expect(404);
     expect(res.body.error).toBe('Not found');
+  });
+
+  it('HEAD no ejecuta la acción de Trakt (sondeo de Stremio)', async () => {
+    const originalFetch = global.fetch;
+    let calls = 0;
+    global.fetch = async () => {
+      calls += 1;
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    try {
+      const raw = authedConfig('head-token');
+      const res = await request(app).head(signedActionUrl(raw)).expect(405);
+      expect(res.headers.allow).toBe('GET');
+      expect(calls).toBe(0);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('un GET con Range (sondeo del reproductor) no ejecuta la acción', async () => {
+    const originalFetch = global.fetch;
+    let calls = 0;
+    global.fetch = async () => {
+      calls += 1;
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    try {
+      resetActionDedupe();
+      const raw = authedConfig('range-token');
+      await request(app).get(signedActionUrl(raw)).set('Range', 'bytes=0-1').expect(302);
+      expect(calls).toBe(0);
+    } finally {
+      global.fetch = originalFetch;
+      resetActionDedupe();
+    }
+  });
+
+  it('un clic repetido solo registra una vez en Trakt', async () => {
+    const originalFetch = global.fetch;
+    const urls = [];
+    global.fetch = async (url) => {
+      urls.push(String(url));
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    try {
+      resetActionDedupe();
+      const raw = authedConfig('dedupe-token');
+      const url = signedActionUrl(raw);
+
+      await request(app).get(url).expect(302);
+      await request(app).get(url).expect(302);
+      await new Promise(resolve => setTimeout(resolve, 60));
+
+      expect(urls.filter(u => u.includes('/sync/history')).length).toBe(1);
+    } finally {
+      global.fetch = originalFetch;
+      resetActionDedupe();
+    }
   });
 
   it('genera URLs de acción firmadas con la config en la ruta', async () => {

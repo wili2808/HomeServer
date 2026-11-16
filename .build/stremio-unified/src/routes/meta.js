@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getSeriesMeta, getMovieMeta, findByImdb, getExternalIds } from '../api/tmdb.js';
-import { fetchWatchedData } from '../api/trakt.js';
+import { fetchWatchedShows, fetchWatchedMovies } from '../api/trakt.js';
 import { getFanartLogo } from '../api/fanart.js';
 import { getRpdbPosterUrl, isRpdbPosterAvailable } from '../api/rpdb.js';
 import { getCached } from '../middleware/cache.js';
@@ -62,17 +62,20 @@ async function enrichWithArt(meta, config) {
   return meta;
 }
 
-async function addWatchedCheckmarks(meta, accessToken, clientId) {
+export async function addWatchedCheckmarks(meta, accessToken, clientId) {
   if (!accessToken || !clientId) return meta;
 
   // Don't mutate the original
   const result = { ...meta, videos: meta.videos ? [...meta.videos] : undefined };
 
   try {
-    const watchedData = await fetchWatchedData(accessToken, clientId);
+    // Solo se pide el historial del tipo que se está abriendo: el de series
+    // (con extended=progress) es mucho más pesado que el de películas.
+    if (meta.type === 'series') {
+      if (!result.videos?.length) return result;
 
-    if (meta.type === 'series' && result.videos) {
-      const watchedShow = watchedData.shows.find(s => s.show.ids.imdb === meta.id);
+      const watchedShows = await fetchWatchedShows(accessToken, clientId);
+      const watchedShow = watchedShows.find(s => s.show.ids.imdb === meta.id);
       if (watchedShow?.seasons) {
         const watchedEpisodes = new Set();
         for (const season of watchedShow.seasons) {
@@ -92,9 +95,13 @@ async function addWatchedCheckmarks(meta, accessToken, clientId) {
         }
       }
     } else if (meta.type === 'movie') {
-      const watchedMovie = watchedData.movies.find(m => m.movie.ids.imdb === meta.id);
-      if (watchedMovie) {
+      const watchedMovies = await fetchWatchedMovies(accessToken, clientId);
+      const watchedMovie = watchedMovies.find(m => m.movie.ids.imdb === meta.id);
+      if (watchedMovie && !result.name.startsWith('✔️ ')) {
         result.name = `✔️ ${result.name}`;
+        // Si hay logo (Fanart), Stremio muestra la imagen en vez del título y
+        // el ✔️ quedaría oculto. Sin logo, se ve el nombre con la marca.
+        delete result.logo;
       }
     }
   } catch (err) {
@@ -148,8 +155,10 @@ router.get('/:config/meta/:type/:id.json', async (req, res) => {
       metaData = await addWatchedCheckmarks(metaData, accessToken, clientId);
     }
 
-    // No cachear el resultado enriquecido: depende del usuario (checkmarks).
-    res.set('Cache-Control', 'private, max-age=300');
+    // El resultado depende del usuario (checkmarks) y cambia al marcar o
+    // desmarcar en Trakt. `no-store` evita que Stremio (sobre todo la app de
+    // PC) siga mostrando el estado viejo desde su caché local.
+    res.set('Cache-Control', 'private, no-store');
     res.json({ meta: metaData });
   } catch (err) {
     console.error(`[META] Error: ${err.message}`);

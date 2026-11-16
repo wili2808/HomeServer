@@ -467,6 +467,26 @@ respaldo.
 > `extended=progress` (con tope de 100 ítems por página). El addon ya lo solicita
 > y pagina todo el historial; sin eso, las series se veían sin ✔️ aunque
 > estuvieran vistas en Trakt.
+>
+> **Checkmarks en películas y catálogos:** además de la ficha (`meta`), el addon
+> prefija el nombre con ✔️ en los catálogos. La app de PC de Stremio arma la
+> cabecera con el preview del catálogo, así que sin esto el check de una película
+> no se veía en PC (en la TV sí). Si el título tiene logo de Fanart, la ficha
+> muestra la imagen y oculta el texto: para las películas vistas se omite el logo.
+> Las respuestas de `meta` van con `Cache-Control: private, no-store` para que al
+> marcar/desmarcar no se siga viendo el estado viejo desde la caché del cliente.
+>
+> **Anti-duplicado en acciones:** Stremio PC sondea los streams con `HEAD` o con
+> `GET` + `Range` antes de abrirlos. Esos sondeos ya no ejecutan la acción
+> (el `HEAD` responde `405`) y, además, una misma acción se ignora si llega
+> repetida dentro de `ACTION_DEDUPE_MS` (120 s por defecto). Así un solo clic
+> registra un solo “play” en Trakt.
+>
+> **Caché:** el addon cachea en memoria (5 min) el historial de vistos y usa
+> *single-flight* para que varios pedidos simultáneos de la misma clave hagan una
+> sola llamada a Trakt/TMDB. Al marcar o desmarcar se invalidan las claves del
+> usuario (`watched_*`, `ratings_*`) y se descarta cualquier respuesta que se
+> estuviera calculando con datos viejos.
 
 #### HTTPS local para instalar en la TV (sin dominio ni cuentas)
 

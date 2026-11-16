@@ -57,7 +57,7 @@ export async function fetchWatchedShows(accessToken, clientId) {
   return getCached(cacheKey, WATCHED_CACHE_TTL, () => fetchAllPages(
     page => `${TRAKT_API}/users/me/watched/shows?page=${page}&limit=100&extended=progress`,
     authHeaders(accessToken, clientId)
-  ), { useMemory: false });
+  ));
 }
 
 export async function fetchWatchedMovies(accessToken, clientId) {
@@ -65,25 +65,13 @@ export async function fetchWatchedMovies(accessToken, clientId) {
   return getCached(cacheKey, WATCHED_CACHE_TTL, () => fetchAllPages(
     page => `${TRAKT_API}/users/me/watched/movies?page=${page}&limit=100`,
     authHeaders(accessToken, clientId)
-  ), { useMemory: false });
-}
-
-export async function fetchWatchedData(accessToken, clientId) {
-  const cacheKey = `watched_all_${hashToken(accessToken)}`;
-  return getCached(cacheKey, WATCHED_CACHE_TTL, async () => {
-    const [shows, movies] = await Promise.all([
-      fetchWatchedShows(accessToken, clientId),
-      fetchWatchedMovies(accessToken, clientId)
-    ]);
-    return { shows, movies };
-  });
+  ));
 }
 
 export function clearWatchedCache(accessToken) {
   const token = hashToken(accessToken);
   invalidateCache(`watched_shows_${token}`);
   invalidateCache(`watched_movies_${token}`);
-  invalidateCache(`watched_all_${token}`);
 }
 
 export async function fetchTrendingContent(type, page = 1, limit = 20, clientId) {

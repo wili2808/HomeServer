@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { fetchTrendingContent, fetchPopularContent, fetchWatchlist, fetchRecommendations, fetchWatchedData } from '../api/trakt.js';
+import { fetchTrendingContent, fetchPopularContent, fetchWatchlist, fetchRecommendations, fetchWatchedShows, fetchWatchedMovies } from '../api/trakt.js';
 import { getMovieByTmdbId, getSeriesByTmdbId, mapLimit } from '../api/tmdb.js';
 import { parseConfig } from '../config.js';
 
@@ -43,6 +43,38 @@ function toStremioMeta(item, tmdbMeta) {
   };
 }
 
+/**
+ * Marca con ✔️ los metas ya vistos en Trakt.
+ *
+ * Stremio (sobre todo la app de PC) usa el `name` del preview del catálogo para
+ * la cabecera de la ficha, así que marcar sólo la metadata no siempre se ve.
+ * Hacerlo también acá deja el check visible en la rejilla y en la ficha.
+ *
+ * @param {Array<{id: string, name: string}>} metas
+ * @param {Set<string>} watchedIds IMDb ids vistos
+ * @returns {Array<object>}
+ */
+export function applyWatchedMarks(metas, watchedIds) {
+  if (!watchedIds || watchedIds.size === 0) return metas;
+  return metas.map(meta =>
+    watchedIds.has(meta.id) && !meta.name.startsWith('✔️ ')
+      ? { ...meta, name: `✔️ ${meta.name}` }
+      : meta
+  );
+}
+
+async function fetchWatchedIds(config, clientId, traktType) {
+  const list = traktType === 'movie'
+    ? await fetchWatchedMovies(config.access_token, clientId)
+    : await fetchWatchedShows(config.access_token, clientId);
+  const ids = new Set();
+  for (const entry of list || []) {
+    const media = entry?.movie || entry?.show;
+    if (media?.ids?.imdb) ids.add(media.ids.imdb);
+  }
+  return ids;
+}
+
 function buildFetchers(clientId) {
   return {
     trending_movies: (_config, page) => fetchTrendingContent('movies', page, PAGE_SIZE, clientId),
@@ -54,12 +86,12 @@ function buildFetchers(clientId) {
     recommendations_movies: config => fetchRecommendations('movies', config.access_token, clientId),
     recommendations_series: config => fetchRecommendations('shows', config.access_token, clientId),
     watched_movies: async config => {
-      const data = await fetchWatchedData(config.access_token, clientId);
-      return (data.movies || []).map(m => ({ movie: m.movie }));
+      const data = await fetchWatchedMovies(config.access_token, clientId);
+      return (data || []).map(m => ({ movie: m.movie }));
     },
     watched_series: async config => {
-      const data = await fetchWatchedData(config.access_token, clientId);
-      return (data.shows || []).map(s => ({ show: s.show }));
+      const data = await fetchWatchedShows(config.access_token, clientId);
+      return (data || []).map(s => ({ show: s.show }));
     }
   };
 }
@@ -115,8 +147,18 @@ router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => 
       }
     })).filter(Boolean);
 
-    res.set('Cache-Control', 'public, max-age=300');
-    res.json({ metas });
+    let watchedIds = null;
+    if (config.access_token && clientId) {
+      try {
+        watchedIds = await fetchWatchedIds(config, clientId, traktType);
+      } catch (err) {
+        // Un fallo de Trakt no debe romper el catálogo: se muestra sin marcas.
+        console.error(`[CATALOG] watched marks ${rawId}: ${err.message}`);
+      }
+    }
+
+    res.set('Cache-Control', 'private, max-age=60');
+    res.json({ metas: applyWatchedMarks(metas, watchedIds) });
   } catch (err) {
     console.error(`[CATALOG] ${rawId}: ${err.message}`);
     res.status(500).json({ error: 'Catalog temporarily unavailable' });
