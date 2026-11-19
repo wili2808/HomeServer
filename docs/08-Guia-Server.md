@@ -762,6 +762,20 @@ wsl -u root service docker start
 
 Docker Engine corre dentro de WSL y **no arranca solo** al reiniciar Windows.
 
+### Uptime Kuma marca caidos AIOMetadata / AIOStreams (o cualquier monitor)
+
+Kuma cachea la IP resuelta de cada hostname (`cacheable-lookup`) y no la
+refresca aunque el contenedor se recree con otra IP. Los heartbeats muestran
+algo como `connect ECONNREFUSED 172.18.0.2:3000`, una IP que ahora pertenece a
+otro contenedor (por ejemplo `comet-db`).
+
+```powershell
+wsl docker restart uptime-kuma
+```
+
+`start-homeserver.bat` ya lo reinicia al final del arranque. Si pasa durante el
+dia (Watchtower recreó un contenedor), reiniciá `uptime-kuma` igual.
+
 ### La TV no conecta pero localhost sí
 
 1. Ejecutá `scripts\auto-portproxy.ps1` como administrador.
@@ -878,6 +892,34 @@ curl.exe -s -X POST https://api.trakt.tv/oauth/device/code `
 
 Si responde con `user_code` y `device_code`, el Client ID sirve. Si responde
 `client not found`, la app no existe o fue borrada.
+
+### Catálogos de Trakt en 500 / "failed to fetch"
+
+Síntoma en el log del addon:
+
+```
+[CATALOG] watchlist_movies: Trakt API error: 401
+GET /:configParam?/catalog/movie/watchlist_movies.json 500 ...
+```
+
+Los catálogos **públicos** (Trending, Populares) siguen funcionando porque no
+llevan token; los que usan tu cuenta (Watchlist, Recomendados, Vistos) fallan.
+
+Causa: el token viaja dentro de la URL instalada del addon. Trakt lo invalida
+cuando expira (~90 días) **o cuando el `TRAKT_CLIENT_ID` cambia** (por ejemplo
+al crear una app nueva). La URL vieja sigue instalada en Stremio y ya no sirve.
+
+Solución — regenerar e instalar la URL con el token actual:
+
+1. Abrí `http://localhost:3334/configure` en la PC.
+2. Si el estado de Trakt no muestra tu usuario, pulsá **Conectar con código** y
+   confirmá en <https://trakt.tv/activate>.
+3. Generá el enlace y pulsá **Instalar en mi cuenta** (email/contraseña de
+   Stremio). Ese botón borra las versiones viejas del mismo addon
+   (`com.homeserver.stremio`) y deja solo la nueva.
+4. Reiniciá Stremio en la PC y en la TV.
+
+Verificación: los logs deben mostrar un `cfg=<hash nuevo>` y ningún 401.
 
 ### Stremio dice "failed to fetch" al instalar
 

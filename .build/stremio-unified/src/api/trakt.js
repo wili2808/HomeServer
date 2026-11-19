@@ -28,9 +28,17 @@ const WATCHED_CACHE_TTL = 5 * 60; // 5 min
 const LIST_CACHE_TTL = 5 * 60;
 const PUBLIC_CACHE_TTL = 10 * 60;
 
+// 401 = el token que viaja en la URL instalada ya no sirve para la app de
+// Trakt configurada (expiró a los ~90 días o se emitió con otro Client ID).
+const AUTH_401_HINT = ' (token invalido/expirado o de otra app de Trakt: reconecta Trakt en /configure)';
+
+function traktError(status) {
+  return new Error(`Trakt API error: ${status}${status === 401 ? AUTH_401_HINT : ''}`);
+}
+
 async function traktGet(url, headers) {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`Trakt API error: ${res.status}`);
+  if (!res.ok) throw traktError(res.status);
   return res.json();
 }
 
@@ -38,7 +46,7 @@ async function fetchAllPages(urlBuilder, headers, { maxPages = 10 } = {}) {
   const allItems = [];
   for (let page = 1; page <= maxPages; page++) {
     const res = await fetch(urlBuilder(page), { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`Trakt API error: ${res.status}`);
+    if (!res.ok) throw traktError(res.status);
     const items = await res.json();
     if (!Array.isArray(items) || items.length === 0) break;
     allItems.push(...items);

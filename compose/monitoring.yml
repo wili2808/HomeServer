@@ -22,6 +22,23 @@ services:
       - "3001:3001"
     volumes:
       - ../data/uptime-kuma:/app/data
+    # Kuma cachea la IP resuelta de cada hostname (cacheable-lookup) y no la
+    # refresca aunque el contenedor cambie de IP. Si arranca antes que los
+    # servicios monitoreados, queda apuntando a IPs viejas y los marca caidos.
+    # Arrancarlo despues evita falsos negativos tras un reinicio del server.
+    depends_on:
+      portainer:
+        condition: service_started
+      homepage:
+        condition: service_started
+      comet:
+        condition: service_started
+      mediafusion:
+        condition: service_started
+      aiometadata:
+        condition: service_started
+      aiostreams:
+        condition: service_started
 
 networks:
   default:
