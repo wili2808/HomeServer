@@ -1,8 +1,9 @@
 import { getCached, invalidateCache } from '../middleware/cache.js';
 import { hashToken } from '../config.js';
+import { intEnv } from '../lib/env.js';
 
 const TRAKT_API = 'https://api.trakt.tv';
-const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = intEnv('TRAKT_TIMEOUT_MS', 8_000, { min: 1_000 });
 
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -76,10 +77,54 @@ export async function fetchWatchedMovies(accessToken, clientId) {
   ));
 }
 
+/**
+ * IDs IMDb de series vistas, sin `extended=progress`.
+ *
+ * `fetchWatchedShows()` descarga temporadas y episodios de cada serie; los
+ * catálogos sólo necesitan saber si el título está visto. Este endpoint
+ * devuelve el show "pelado" y reduce mucho el payload y la latencia.
+ *
+ * @returns {Promise<Set<string>>}
+ */
+export async function fetchWatchedShowIds(accessToken, clientId) {
+  const cacheKey = `watched_show_ids_${hashToken(accessToken)}`;
+  const items = await getCached(cacheKey, WATCHED_CACHE_TTL, () => fetchAllPages(
+    page => `${TRAKT_API}/users/me/watched/shows?page=${page}&limit=100`,
+    authHeaders(accessToken, clientId)
+  ));
+  const ids = new Set();
+  for (const entry of items || []) {
+    const imdb = entry?.show?.ids?.imdb;
+    if (imdb) ids.add(imdb);
+  }
+  return ids;
+}
+
+/**
+ * IDs IMDb de películas vistas. La respuesta ya es ligera, pero devolver un
+ * `Set` evita reconstruirlo en cada catálogo.
+ * @returns {Promise<Set<string>>}
+ */
+export async function fetchWatchedMovieIds(accessToken, clientId) {
+  const cacheKey = `watched_movie_ids_${hashToken(accessToken)}`;
+  const items = await getCached(cacheKey, WATCHED_CACHE_TTL, () => fetchAllPages(
+    page => `${TRAKT_API}/users/me/watched/movies?page=${page}&limit=100`,
+    authHeaders(accessToken, clientId)
+  ));
+  const ids = new Set();
+  for (const entry of items || []) {
+    const imdb = entry?.movie?.ids?.imdb;
+    if (imdb) ids.add(imdb);
+  }
+  return ids;
+}
+
 export function clearWatchedCache(accessToken) {
   const token = hashToken(accessToken);
   invalidateCache(`watched_shows_${token}`);
   invalidateCache(`watched_movies_${token}`);
+  invalidateCache(`watched_show_ids_${token}`);
+  invalidateCache(`watched_movie_ids_${token}`);
 }
 
 export async function fetchTrendingContent(type, page = 1, limit = 20, clientId) {

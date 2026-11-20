@@ -166,9 +166,11 @@ En `.env.unified`:
 > valores por defecto seguros: `BIND_HOST` (poner `127.0.0.1` si hay proxy/túnel
 > delante), `STREAM_TOTAL_TIMEOUT_MS=8000`, `STREAM_PROVIDER_TIMEOUT_MS=5000`,
 > `STREAM_NEGATIVE_CACHE_TTL=60`, `STREAM_STALE_TTL=1800`,
-> `BREAKER_FAILURE_THRESHOLD`/`BREAKER_COOLDOWN_MS` y
-> `REDIS_CONNECT_TIMEOUT_MS`/`REDIS_MAX_RETRY_DELAY_MS`. No hace falta definirlos
-> para migrar; sólo cambian el comportamiento si querés ajustarlos.
+> `BREAKER_FAILURE_THRESHOLD`/`BREAKER_COOLDOWN_MS`,
+> `REDIS_CONNECT_TIMEOUT_MS`/`REDIS_MAX_RETRY_DELAY_MS`,
+> `TRAKT_TIMEOUT_MS=8000`, `FANART_TIMEOUT_MS=2500`, `RPDB_TIMEOUT_MS=1000` y
+> `META_DEADLINE_MS=6000`. No hace falta definirlos para migrar; sólo cambian el
+> comportamiento si querés ajustarlos.
 
 ### 4.3 Crear red y volúmenes (solo la primera vez)
 

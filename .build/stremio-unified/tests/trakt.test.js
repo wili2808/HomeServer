@@ -1,5 +1,10 @@
 import { jest } from '@jest/globals';
-import { fetchWatchedShows, fetchWatchedMovies } from '../src/api/trakt.js';
+import {
+  fetchWatchedShows,
+  fetchWatchedMovies,
+  fetchWatchedShowIds,
+  fetchWatchedMovieIds
+} from '../src/api/trakt.js';
 import { clearMemoryCache } from '../src/middleware/cache.js';
 
 describe('trakt watched', () => {
@@ -48,5 +53,28 @@ describe('trakt watched', () => {
     const url = String(global.fetch.mock.calls[0][0]);
     expect(url).toContain('/users/me/watched/movies');
     expect(url).toContain('limit=100');
+  });
+
+  it('fetchWatchedShowIds no pide extended=progress y devuelve un Set', async () => {
+    global.fetch = mockPages(1, () => [
+      { show: { ids: { imdb: 'tt1111111' } } },
+      { show: { ids: { imdb: 'tt2222222' } } }
+    ]);
+
+    const ids = await fetchWatchedShowIds('token-ids', 'client');
+    const url = String(global.fetch.mock.calls[0][0]);
+    expect(url).toContain('/users/me/watched/shows');
+    expect(url).not.toContain('extended=progress');
+    expect(ids).toBeInstanceOf(Set);
+    expect([...ids]).toEqual(['tt1111111', 'tt2222222']);
+  });
+
+  it('fetchWatchedMovieIds devuelve un Set de IMDb', async () => {
+    global.fetch = mockPages(1, () => [
+      { movie: { ids: { imdb: 'tt0133093' } } }
+    ]);
+
+    const ids = await fetchWatchedMovieIds('token-movie-ids', 'client');
+    expect([...ids]).toEqual(['tt0133093']);
   });
 });

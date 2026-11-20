@@ -4,6 +4,7 @@ import { buildActions } from './trakt-sync.js';
 import { parseConfig, hashConfig, publicBase, ALLOWED_BACKEND_OVERRIDE } from '../config.js';
 import { intEnv } from '../lib/env.js';
 import { getBreaker } from '../lib/breaker.js';
+import { withTimeout } from '../lib/timeout.js';
 
 const router = Router();
 
@@ -319,21 +320,6 @@ async function fetchStreams(config, type, id) {
   } finally {
     clearTimeout(timer);
   }
-}
-
-/**
- * Carrera con techo de tiempo. La promesa original sigue viva pero su rechazo
- * queda capturado para no generar un unhandledRejection.
- */
-function withTimeout(promise, ms, fallback) {
-  const safe = promise.catch(() => fallback);
-  if (!(ms > 0)) return safe;
-
-  let timer;
-  const timeout = new Promise(resolve => {
-    timer = setTimeout(() => resolve(fallback), ms);
-  });
-  return Promise.race([safe, timeout]).finally(() => clearTimeout(timer));
 }
 
 // Unconfigured (public) — AIOStreams only

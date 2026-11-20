@@ -673,9 +673,25 @@ metadata y streams (AIOStreams + fallbacks) funcionando en PC y TV.
   stale e invalidación en `tests/cache.test.js`, dedupe `infoHash:fileIdx` en
   `tests/stream.test.js`.
 
+### Bloque 2 implementado (catálogo y metadata)
+
+| Área | Cambio |
+|---|---|
+| `src/api/trakt.js` | **Nuevo** `fetchWatchedShowIds()`/`fetchWatchedMovieIds()` sin `extended=progress`; devuelven `Set` de IMDb. `clearWatchedCache()` invalida también las claves ligeras. Timeout configurable |
+| `src/routes/catalog.js` | Historial de Trakt y TMDB en paralelo; un fallo devuelve 200 con `metas: []` en vez de 500; `stale-while-revalidate` |
+| `src/routes/meta.js` | RPDB y Fanart en paralelo; arte y checkmarks en paralelo; deadline de 6 s que devuelve la metadata base de TMDB |
+| `src/api/fanart.js` | Timeout de 2,5 s (antes podía colgar `/meta` indefinidamente) |
+| `src/api/rpdb.js` | Timeout de 1 s (antes 2,5 s) |
+| `src/lib/timeout.js` | **Nuevo**: `withTimeout()` compartido por `/stream` y `/meta` |
+
+### Validación
+
+- `npm test`: **75 tests en 14 suites**.
+- `npm run lint`: limpio.
+- Tests nuevos: `tests/timeout.test.js` y casos de historial ligero en
+  `tests/trakt.test.js`.
+
 ### Pendiente
 
-- Bloque 2: catálogo/meta (historial ligero de Trakt, arte en paralelo,
-  timeouts de Fanart/RPDB, degradación sin 500).
 - Bloque 3: hotfixes de seguridad (token fuera de la query, `postMessage` con
   origen concreto, `/configure` protegido, bind del puerto en compose).

@@ -1,8 +1,11 @@
 import { getCached } from '../middleware/cache.js';
+import { intEnv } from '../lib/env.js';
 
 const RPDB_BASE = 'https://api.ratingposterdb.com';
 const RPDB_CHECK_TTL = 6 * 60 * 60;
-const RPDB_CHECK_TIMEOUT = 2_500;
+// El póster es un extra: 1 s es suficiente para las cabeceras y evita sumar
+// 2,5 s a /meta cuando RPDB está lento o bloqueando.
+const RPDB_CHECK_TIMEOUT = intEnv('RPDB_TIMEOUT_MS', 1_000, { min: 200 });
 
 export function getRpdbPosterUrl(type, tmdbId, language, apiKey) {
   if (!apiKey || !tmdbId) return null;

@@ -1,5 +1,14 @@
 import { Router } from 'express';
-import { fetchTrendingContent, fetchPopularContent, fetchWatchlist, fetchRecommendations, fetchWatchedShows, fetchWatchedMovies } from '../api/trakt.js';
+import {
+  fetchTrendingContent,
+  fetchPopularContent,
+  fetchWatchlist,
+  fetchRecommendations,
+  fetchWatchedShows,
+  fetchWatchedMovies,
+  fetchWatchedShowIds,
+  fetchWatchedMovieIds
+} from '../api/trakt.js';
 import { getMovieByTmdbId, getSeriesByTmdbId, mapLimit } from '../api/tmdb.js';
 import { parseConfig } from '../config.js';
 
@@ -64,15 +73,10 @@ export function applyWatchedMarks(metas, watchedIds) {
 }
 
 async function fetchWatchedIds(config, clientId, traktType) {
-  const list = traktType === 'movie'
-    ? await fetchWatchedMovies(config.access_token, clientId)
-    : await fetchWatchedShows(config.access_token, clientId);
-  const ids = new Set();
-  for (const entry of list || []) {
-    const media = entry?.movie || entry?.show;
-    if (media?.ids?.imdb) ids.add(media.ids.imdb);
-  }
-  return ids;
+  // Versión ligera: no descarga temporadas/episodios sólo para marcar el ✔️.
+  return traktType === 'movie'
+    ? fetchWatchedMovieIds(config.access_token, clientId)
+    : fetchWatchedShowIds(config.access_token, clientId);
 }
 
 function buildFetchers(clientId) {
@@ -125,6 +129,16 @@ router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => 
   const language = config.language || 'es';
 
   try {
+    // El historial de Trakt y la resolución TMDB son independientes: se piden
+    // en paralelo para no pagar la suma de ambas latencias.
+    const watchedPromise = config.access_token && clientId
+      ? fetchWatchedIds(config, clientId, traktType).catch(err => {
+          // Un fallo de Trakt no debe romper el catálogo: se muestra sin marcas.
+          console.error(`[CATALOG] watched marks ${rawId}: ${err.message}`);
+          return null;
+        })
+      : Promise.resolve(null);
+
     const items = await fetcher(config, page);
     // Tendencias/populares ya vienen paginadas por Trakt; las listas propias
     // (watchlist/recomendaciones/visto) se paginan acá.
@@ -132,36 +146,34 @@ router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => 
       ? (requiresAuth ? items.slice(skip, skip + PAGE_SIZE) : items.slice(0, PAGE_SIZE))
       : [];
 
-    const metas = (await mapLimit(paginated, TMDB_CONCURRENCY, async item => {
-      const media = item?.movie || item?.show || item;
-      if (!media?.ids?.tmdb) return null;
+    const [metasRaw, watchedIds] = await Promise.all([
+      mapLimit(paginated, TMDB_CONCURRENCY, async item => {
+        const media = item?.movie || item?.show || item;
+        if (!media?.ids?.tmdb) return null;
 
-      try {
-        const tmdbMeta = traktType === 'movie'
-          ? await getMovieByTmdbId(media.ids.tmdb, config.tmdbKey, language)
-          : await getSeriesByTmdbId(media.ids.tmdb, config.tmdbKey, language);
+        try {
+          const tmdbMeta = traktType === 'movie'
+            ? await getMovieByTmdbId(media.ids.tmdb, config.tmdbKey, language)
+            : await getSeriesByTmdbId(media.ids.tmdb, config.tmdbKey, language);
 
-        return toStremioMeta(media, tmdbMeta);
-      } catch {
-        return null;
-      }
-    })).filter(Boolean);
+          return toStremioMeta(media, tmdbMeta);
+        } catch {
+          return null;
+        }
+      }),
+      watchedPromise
+    ]);
 
-    let watchedIds = null;
-    if (config.access_token && clientId) {
-      try {
-        watchedIds = await fetchWatchedIds(config, clientId, traktType);
-      } catch (err) {
-        // Un fallo de Trakt no debe romper el catálogo: se muestra sin marcas.
-        console.error(`[CATALOG] watched marks ${rawId}: ${err.message}`);
-      }
-    }
+    const metas = metasRaw.filter(Boolean);
 
-    res.set('Cache-Control', 'private, max-age=60');
+    res.set('Cache-Control', 'private, max-age=120, stale-while-revalidate=300');
     res.json({ metas: applyWatchedMarks(metas, watchedIds) });
   } catch (err) {
     console.error(`[CATALOG] ${rawId}: ${err.message}`);
-    res.status(500).json({ error: 'Catalog temporarily unavailable' });
+    // Degradar, no romper: un Trakt/TMDB caído deja el catálogo vacío, pero
+    // Stremio sigue funcionando en vez de recibir un 500.
+    res.set('Cache-Control', 'private, max-age=30');
+    res.json({ metas: [] });
   }
 });
 
