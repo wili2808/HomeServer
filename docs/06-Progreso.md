@@ -640,3 +640,42 @@ dominio ni cuentas.
 
 Versión estable: HTTP `:3334` + HTTPS `:3443`, Trakt por device code, catálogos,
 metadata y streams (AIOStreams + fallbacks) funcionando en PC y TV.
+
+---
+
+## 2026-11-19 - Sesión 15: Auditoría y Fase 1.1 (estabilidad del núcleo)
+
+### Auditoría
+
+- Nuevo `docs/10-Auditoria-2026-11-19.md`: diagnóstico por pilar, 13 hallazgos
+  con archivo/línea, Top 5 de mejoras, 6 features propuestas y roadmap en tres
+  fases.
+- Hallazgo principal: `/stream` no tenía techo duro de latencia (hasta ~22 s
+  con Trakt lento) y los secretos seguían viajando en la URL.
+
+### Bloque 1 implementado
+
+| Área | Cambio |
+|---|---|
+| `src/lib/env.js` | **Nuevo**: `intEnv()`/`boolEnv()`; elimina los `NaN` de `MAX_STREAMS`, `CACHE_MAX_ENTRIES` y `RATE_LIMIT_MAX` |
+| `src/lib/breaker.js` | **Nuevo**: circuit breaker `closed/open/half-open` por proveedor |
+| `src/routes/stream.js` | Techo real de 8 s, abort del fallback huérfano, acciones de Trakt en paralelo (3 s), timeout por proveedor (5 s), breaker, TTL negativo 60 s, stale 30 min, dedupe por `infoHash:fileIdx`, clave de caché sólo con campos de stream, `Cache-Control` con `stale-while-revalidate` |
+| `src/middleware/cache.js` | Envelope Redis con expiración absoluta, `hasRedis()` por estado real, `negativeTtl`/`staleTtl`/`isEmpty`, invalidación de `stale:*` |
+| `src/db/redis.js` | Reconexión indefinida con backoff, `maxRetriesPerRequest: 1`, `enableOfflineQueue: false`, `connectTimeout`, `isRedisReady()`; el arranque HTTP ya no se bloquea si Redis está caído |
+| `src/app.js` | `intEnv` en límites, `safePath()` en el error handler, readiness DB/Redis en paralelo con estado `degraded` |
+| `src/index.js` | `BIND_HOST` configurable y `intEnv` para puertos |
+
+### Validación
+
+- `npm test`: **68 tests en 13 suites** (antes 50/11).
+- `npm run lint`: limpio.
+- Tests nuevos: `tests/env.test.js`, `tests/breaker.test.js`, TTL negativo,
+  stale e invalidación en `tests/cache.test.js`, dedupe `infoHash:fileIdx` en
+  `tests/stream.test.js`.
+
+### Pendiente
+
+- Bloque 2: catálogo/meta (historial ligero de Trakt, arte en paralelo,
+  timeouts de Fanart/RPDB, degradación sin 500).
+- Bloque 3: hotfixes de seguridad (token fuera de la query, `postMessage` con
+  origen concreto, `/configure` protegido, bind del puerto en compose).

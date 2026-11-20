@@ -162,6 +162,14 @@ En `.env.unified`:
 - `SERVER_URL` (IP LAN: a dónde vuelve el navegador tras el login y host de la URL de instalación)
 - `TRAKT_REDIRECT_URI` (loopback: `http://localhost:3334/auth/trakt/callback`)
 
+> **Fase 1 (estabilidad).** `.env.unified.example` incorpora knobs nuevos con
+> valores por defecto seguros: `BIND_HOST` (poner `127.0.0.1` si hay proxy/túnel
+> delante), `STREAM_TOTAL_TIMEOUT_MS=8000`, `STREAM_PROVIDER_TIMEOUT_MS=5000`,
+> `STREAM_NEGATIVE_CACHE_TTL=60`, `STREAM_STALE_TTL=1800`,
+> `BREAKER_FAILURE_THRESHOLD`/`BREAKER_COOLDOWN_MS` y
+> `REDIS_CONNECT_TIMEOUT_MS`/`REDIS_MAX_RETRY_DELAY_MS`. No hace falta definirlos
+> para migrar; sólo cambian el comportamiento si querés ajustarlos.
+
 ### 4.3 Crear red y volúmenes (solo la primera vez)
 
 ```powershell

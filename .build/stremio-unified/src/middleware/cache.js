@@ -1,12 +1,21 @@
-import { redisClient } from '../db/redis.js';
+import { redisClient, isRedisReady } from '../db/redis.js';
+import { intEnv } from '../lib/env.js';
 
-const MAX_MEMORY_ENTRIES = Math.max(100, parseInt(process.env.CACHE_MAX_ENTRIES || '5000', 10));
+const MAX_MEMORY_ENTRIES = intEnv('CACHE_MAX_ENTRIES', 5000, { min: 100 });
+const MAX_STALE_ENTRIES = intEnv('CACHE_MAX_STALE_ENTRIES', 1000, { min: 100 });
 // La memoria es un L1; no hace falta guardar 24h ahí. Redis es el L2.
-const MAX_MEMORY_TTL_MS = 5 * 60 * 1000;
+const MAX_MEMORY_TTL_MS = intEnv('CACHE_MAX_MEMORY_TTL_MS', 5 * 60 * 1000, { min: 30_000 });
 const DEFAULT_MEMORY_TTL_MS = 30 * 1000;
 
-/** @type {Map<string, {data: unknown, ts: number}>} */
+/** @type {Map<string, {data: unknown, ts: number, expiresAt: number}>} */
 const memoryCache = new Map();
+
+/**
+ * Copia de larga duración para servir datos viejos si el proveedor falla.
+ * Sólo se usa cuando el caller pide `staleTtl`.
+ * @type {Map<string, {data: unknown, expiresAt: number}>}
+ */
+const staleMemory = new Map();
 
 /**
  * Fetches en vuelo por clave. Stremio pide la misma metadata varias veces en
@@ -23,12 +32,18 @@ const inflight = new Map();
  */
 let generation = 0;
 
-const hasRedis = () => !!process.env.REDIS_URL && typeof redisClient.get === 'function';
+/**
+ * Sólo consideramos Redis disponible si la conexión está realmente lista.
+ * Antes bastaba con que `REDIS_URL` existiera: durante una caída cada request
+ * pagaba un intento fallido antes de seguir con la memoria.
+ */
+const hasRedis = () => isRedisReady();
 
 function memoryGet(key, ttlMs, now) {
   const entry = memoryCache.get(key);
   if (!entry) return undefined;
-  if (now - entry.ts >= ttlMs) {
+  const expiresAt = entry.expiresAt || (entry.ts + ttlMs);
+  if (now >= expiresAt) {
     memoryCache.delete(key);
     return undefined;
   }
@@ -38,13 +53,48 @@ function memoryGet(key, ttlMs, now) {
   return entry.data;
 }
 
-function memorySet(key, data, now) {
+function memorySet(key, data, now, ttlMs) {
   if (memoryCache.has(key)) memoryCache.delete(key);
-  memoryCache.set(key, { data, ts: now });
+  memoryCache.set(key, { data, ts: now, expiresAt: now + ttlMs });
   while (memoryCache.size > MAX_MEMORY_ENTRIES) {
     const oldest = memoryCache.keys().next().value;
     if (oldest === undefined) break;
     memoryCache.delete(oldest);
+  }
+}
+
+function staleGet(key, now = Date.now()) {
+  const entry = staleMemory.get(key);
+  if (!entry) return undefined;
+  if (now >= entry.expiresAt) {
+    staleMemory.delete(key);
+    return undefined;
+  }
+  return entry.data;
+}
+
+function staleSet(key, data, ttlMs) {
+  if (ttlMs <= 0) return;
+  if (staleMemory.has(key)) staleMemory.delete(key);
+  staleMemory.set(key, { data, expiresAt: Date.now() + ttlMs });
+  while (staleMemory.size > MAX_STALE_ENTRIES) {
+    const oldest = staleMemory.keys().next().value;
+    if (oldest === undefined) break;
+    staleMemory.delete(oldest);
+  }
+}
+
+async function readStale(key) {
+  const cached = staleGet(key);
+  if (cached !== undefined) return cached;
+  if (!hasRedis()) return undefined;
+
+  try {
+    const raw = await redisClient.get(`stale:${key}`);
+    if (raw === null || raw === undefined) return undefined;
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
   }
 }
 
@@ -54,10 +104,22 @@ function memorySet(key, data, now) {
  * @param {string} key
  * @param {number} ttlSeconds
  * @param {() => Promise<any>} fetcher
- * @param {{useRedis?: boolean, useMemory?: boolean}} [options]
+ * @param {{
+ *   useRedis?: boolean,
+ *   useMemory?: boolean,
+ *   negativeTtl?: number,
+ *   staleTtl?: number,
+ *   isEmpty?: (value: any) => boolean
+ * }} [options]
  * @returns {Promise<any>}
  */
-export async function getCached(key, ttlSeconds, fetcher, { useRedis = true, useMemory = true } = {}) {
+export async function getCached(key, ttlSeconds, fetcher, {
+  useRedis = true,
+  useMemory = true,
+  negativeTtl = 0,
+  staleTtl = 0,
+  isEmpty = value => Array.isArray(value) && value.length === 0
+} = {}) {
   const now = Date.now();
   const gen = generation;
   const memoryTtl = Math.min(
@@ -75,28 +137,73 @@ export async function getCached(key, ttlSeconds, fetcher, { useRedis = true, use
       const raw = await redisClient.get(key);
       if (raw !== null && raw !== undefined) {
         const parsed = JSON.parse(raw);
-        if (useMemory) memorySet(key, parsed, now);
-        return parsed;
+        // Entradas nuevas: { __c: 1, e: epochMs, v: data }. Las viejas se
+        // guardaron como JSON plano; se aceptan para no invalidar el caché
+        // existente al desplegar este cambio.
+        if (parsed && parsed.__c === 1) {
+          const remainingMs = parsed.e - now;
+          if (remainingMs > 0) {
+            if (useMemory) memorySet(key, parsed.v, now, Math.min(memoryTtl, remainingMs));
+            return parsed.v;
+          }
+        } else {
+          if (useMemory) memorySet(key, parsed, now, memoryTtl);
+          return parsed;
+        }
       }
     } catch {
       // Redis caído: seguimos con el fetch normal.
     }
   }
 
-  const data = await fetchShared(key, fetcher);
+  let data;
+  try {
+    data = await fetchShared(key, fetcher);
+  } catch (err) {
+    // Si el proveedor falla y hay una copia stale, preferimos datos viejos a
+    // romper la respuesta. El caller decide si habilita este comportamiento.
+    if (staleTtl > 0) {
+      const stale = await readStale(key);
+      if (stale !== undefined) return stale;
+    }
+    throw err;
+  }
 
   // Si mientras se resolvía el fetch alguien invalidó el caché, no lo
   // reescribimos: devolvemos el dato a quien lo pidió pero sin contaminar.
   if (gen !== generation) return data;
 
-  if (useRedis && ttlSeconds && hasRedis()) {
+  const isNegative = typeof isEmpty === 'function' ? isEmpty(data) : false;
+  const effectiveTtl = negativeTtl > 0 && isNegative ? negativeTtl : ttlSeconds;
+  const effectiveMemoryTtl = Math.min(
+    effectiveTtl ? effectiveTtl * 1000 : DEFAULT_MEMORY_TTL_MS,
+    MAX_MEMORY_TTL_MS
+  );
+
+  if (useRedis && effectiveTtl && hasRedis()) {
     try {
-      await redisClient.set(key, JSON.stringify(data), 'EX', ttlSeconds);
+      // Envelope con expiración absoluta: permite que L1 respete el TTL
+      // negativo real (60 s) aunque el valor se lea de Redis un rato después.
+      const envelope = { __c: 1, e: Date.now() + effectiveTtl * 1000, v: data };
+      await redisClient.set(key, JSON.stringify(envelope), 'EX', effectiveTtl);
     } catch {
       // No bloquear la respuesta por un fallo de caché.
     }
   }
-  if (useMemory) memorySet(key, data, Date.now());
+  if (useMemory) memorySet(key, data, Date.now(), effectiveMemoryTtl);
+
+  // Guardamos una copia stale sólo de resultados buenos y con TTL definido.
+  if (staleTtl > 0 && effectiveTtl > 0 && !isNegative) {
+    const staleTtlSeconds = effectiveTtl + staleTtl;
+    staleSet(key, data, staleTtlSeconds * 1000);
+    if (useRedis && hasRedis()) {
+      try {
+        await redisClient.set(`stale:${key}`, JSON.stringify(data), 'EX', staleTtlSeconds);
+      } catch {
+        // La copia stale es best-effort.
+      }
+    }
+  }
 
   return data;
 }
@@ -128,15 +235,19 @@ export function invalidateCache(pattern) {
   for (const key of memoryCache.keys()) {
     if (key.startsWith(pattern)) memoryCache.delete(key);
   }
+  for (const key of staleMemory.keys()) {
+    if (key.startsWith(pattern)) staleMemory.delete(key);
+  }
 
   if (!hasRedis() || typeof redisClient.scanStream !== 'function') return;
 
   void (async () => {
     try {
-      const stream = redisClient.scanStream({ match: `${pattern}*`, count: 100 });
-      const keys = [];
-      for await (const chunk of stream) keys.push(...chunk);
-      if (keys.length) {
+      for (const match of [`${pattern}*`, `stale:${pattern}*`]) {
+        const stream = redisClient.scanStream({ match, count: 100 });
+        const keys = [];
+        for await (const chunk of stream) keys.push(...chunk);
+        if (!keys.length) continue;
         const unique = [...new Set(keys)];
         for (let i = 0; i < unique.length; i += 100) {
           await redisClient.unlink(...unique.slice(i, i + 100));
@@ -151,13 +262,16 @@ export function invalidateCache(pattern) {
 export function clearMemoryCache() {
   generation += 1;
   memoryCache.clear();
+  staleMemory.clear();
   inflight.clear();
 }
 
 export function cacheStats() {
   return {
     memoryEntries: memoryCache.size,
+    staleEntries: staleMemory.size,
     maxMemoryEntries: MAX_MEMORY_ENTRIES,
+    maxStaleEntries: MAX_STALE_ENTRIES,
     inflight: inflight.size,
     redis: hasRedis()
   };

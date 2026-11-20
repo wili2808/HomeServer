@@ -10,7 +10,8 @@ import rateLimit from 'express-rate-limit';
 import { createManifest, createConfiguredManifest } from './manifest.js';
 import { parseConfig, publicBase, hashConfig } from './config.js';
 import { postgresPool } from './db/postgres.js';
-import { redisClient } from './db/redis.js';
+import { redisClient, isRedisReady } from './db/redis.js';
+import { intEnv } from './lib/env.js';
 import traktAuthRouter from './auth/trakt.js';
 import catalogRouter from './routes/catalog.js';
 import metaRouter from './routes/meta.js';
@@ -24,10 +25,12 @@ const publicDir = join(__dirname, '..', 'public');
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 export const VERSION = pkg.version;
 
-const PORT = parseInt(process.env.PORT || '3334', 10);
+const PORT = intEnv('PORT', 3334, { min: 0, max: 65_535 });
 const TRUST_PROXY = process.env.TRUST_PROXY;
-const rateLimitMax = Math.max(30, parseInt(process.env.RATE_LIMIT_MAX || '600', 10));
-const authRateLimitMax = Math.max(10, parseInt(process.env.AUTH_RATE_LIMIT_MAX || '30', 10));
+// `Math.max(30, parseInt('abc'))` era `NaN`; con `intEnv` un valor inválido
+// vuelve al default en lugar de romper el rate limit.
+const rateLimitMax = intEnv('RATE_LIMIT_MAX', 600, { min: 30 });
+const authRateLimitMax = intEnv('AUTH_RATE_LIMIT_MAX', 30, { min: 10 });
 
 /**
  * Construye la app Express. No abre puertos ni inicializa DB/Redis.
@@ -135,7 +138,7 @@ export function createApp() {
       serverUrl: publicBase(req),
       port: PORT,
       httpsUrl: process.env.PUBLIC_HTTPS_URL || null,
-      httpsPort: process.env.HTTPS_PORT ? parseInt(process.env.HTTPS_PORT, 10) : null,
+      httpsPort: process.env.HTTPS_PORT ? intEnv('HTTPS_PORT', 0, { min: 0, max: 65_535 }) : null,
       version: VERSION
     });
   });
@@ -191,7 +194,9 @@ export function createApp() {
   });
 
   app.use((err, req, res, _next) => {
-    console.error(`[ERROR] ${req.method} ${req.path}: ${err.message}`);
+    // Nunca loguear `req.path` crudo: en rutas configuradas incluye el Base64
+    // con tokens (access_token, tmdbKey, aiostreamsB64...).
+    console.error(`[ERROR] ${req.method} ${safePath(req)}: ${err.message}`);
     if (res.headersSent) return;
     res.status(500).json({ error: 'Internal server error' });
   });
@@ -211,6 +216,7 @@ async function readiness() {
   const checks = {
     status: 'ok',
     healthy: true,
+    degraded: false,
     timestamp: new Date().toISOString(),
     version: VERSION,
     uptime: Math.round(process.uptime()),
@@ -224,24 +230,33 @@ async function readiness() {
     }
   };
 
-  if (hasDb) {
-    try {
-      await postgresPool.query('SELECT 1');
-      checks.db = true;
-    } catch {
-      checks.db = false;
-      checks.healthy = false;
-    }
+  // En paralelo: antes DB y Redis se comprobaban en serie y una caída de
+  // Redis sumaba su timeout al healthcheck.
+  const [dbResult, redisResult] = await Promise.all([
+    hasDb
+      ? postgresPool.query('SELECT 1').then(() => true).catch(() => false)
+      : Promise.resolve(null),
+    hasRedis
+      ? redisClient.ping().then(() => true).catch(() => false)
+      : Promise.resolve(null)
+  ]);
+
+  checks.db = dbResult;
+  if (dbResult === false) {
+    // Postgres es una dependencia real (config server-side, acciones).
+    checks.healthy = false;
   }
-  if (hasRedis) {
-    try {
-      await redisClient.ping();
-      checks.redis = true;
-    } catch {
-      checks.redis = false;
-      checks.healthy = false;
-    }
+
+  checks.redis = redisResult;
+  if (redisResult === false) {
+    // Redis es sólo L2: el addon sigue sirviendo desde memoria. Se reporta
+    // como degradado, no como caído, para no reiniciar el contenedor en bucle.
+    checks.degraded = true;
   }
+  if (!isRedisReady() && hasRedis) checks.degraded = true;
+
+  if (!checks.healthy) checks.status = 'error';
+  else if (checks.degraded) checks.status = 'degraded';
 
   healthCache = { at: Date.now(), payload: checks };
   return checks;

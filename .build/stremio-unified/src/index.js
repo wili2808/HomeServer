@@ -7,11 +7,15 @@ dotenv.config({ path: process.env.ENV_FILE || '.env' });
 const { app, VERSION } = await import('./app.js');
 const { initializeDatabase, postgresPool } = await import('./db/postgres.js');
 const { connectRedis, redisClient } = await import('./db/redis.js');
+const { intEnv } = await import('./lib/env.js');
 
-const PORT = parseInt(process.env.PORT || '3334', 10);
+const PORT = intEnv('PORT', 3334, { min: 0, max: 65_535 });
+// Permite publicar sólo en loopback cuando hay un proxy/túnel delante
+// (BIND_HOST=127.0.0.1) en vez de exponer el addon en toda la LAN.
+const BIND_HOST = process.env.BIND_HOST || '0.0.0.0';
 const PUBLIC_URL = (process.env.PUBLIC_URL || process.env.SERVER_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
 
-const HTTPS_PORT = process.env.HTTPS_PORT ? parseInt(process.env.HTTPS_PORT, 10) : null;
+const HTTPS_PORT = process.env.HTTPS_PORT ? intEnv('HTTPS_PORT', 0, { min: 0, max: 65_535 }) : null;
 const TLS_CERT = process.env.TLS_CERT || '';
 const TLS_KEY = process.env.TLS_KEY || '';
 const HTTPS_URL = process.env.PUBLIC_HTTPS_URL
@@ -36,7 +40,7 @@ async function start() {
   const redisOk = await connectRedis();
   if (redisOk) console.log('[REDIS] Connected');
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, BIND_HOST, () => {
     console.log(`🏠 HomeServer Unified v${VERSION}`);
     console.log(`📍 ${PUBLIC_URL}`);
     console.log(`📋 ${PUBLIC_URL}/manifest.json`);
@@ -64,7 +68,7 @@ async function start() {
   const tls = await loadTls();
   if (tls) {
     const { createServer } = await import('node:https');
-    httpsServer = createServer(tls, app).listen(HTTPS_PORT, '0.0.0.0', () => {
+    httpsServer = createServer(tls, app).listen(HTTPS_PORT, BIND_HOST, () => {
       console.log(`🔒 HTTPS ${HTTPS_URL} (puerto ${HTTPS_PORT})`);
     });
     httpsServer.on('error', err => {
