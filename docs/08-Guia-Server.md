@@ -676,7 +676,8 @@ npm test -- tests/auth.test.js
 
 El script usa `node --experimental-vm-modules` porque el proyecto es ESM.
 
-Estado actual: **23 tests** (config, firma HMAC, manifest, rutas HTTP y Trakt API).
+Estado actual: **82 tests en 15 suites** (config, firma HMAC, manifest, rutas
+HTTP, Trakt, caché, breaker, timeouts y seguridad).
 
 Lint (ESLint 8, configuración en `.eslintrc.cjs`):
 
@@ -714,7 +715,93 @@ Para ver JSON formateado:
 Invoke-RestMethod http://localhost:3334/health | ConvertTo-Json -Depth 5
 ```
 
-### 8.3 Verificar los manifiestos
+### 8.3 Verificar la Fase 1 (estabilidad)
+
+Los cambios de código **no se aplican solos**: hay que reconstruir la imagen.
+`up -d` sin `build` reutiliza la imagen anterior.
+
+```powershell
+wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-compose.yml build stremio-unified && docker compose -f compose/docker-compose.yml up -d --force-recreate stremio-unified"
+```
+
+Después, en este orden:
+
+**a) Salud y flags de seguridad**
+
+```powershell
+curl.exe -s http://localhost:3334/health/ready
+```
+
+Esperado: `status: "ok"`, `healthy: true`, `degraded: false` y el bloque
+`security` con `actionSecret`, `configureToken`, `publicUrl` y `trustProxy`
+según tu `.env.unified`. Si ves `status: "degraded"` con `redis.ok: false`, el
+addon sigue sirviendo desde memoria (sólo pasa si definiste `REDIS_URL`). Si
+`status: "error"`, el problema es Postgres (HTTP 503).
+
+**b) Deadline de `/stream`**
+
+```powershell
+curl.exe -s -o NUL -w "http=%{http_code} total=%{time_total}s`n" "http://localhost:3334/stream/movie/tt0111161.json"
+```
+
+Esperado: `http=200` y `total` por debajo de **8 s** incluso con un proveedor
+caído. Repetilo 3 veces: la segunda y la tercera deben ser casi instantáneas
+(caché L1 en memoria).
+
+**c) Cabeceras de caché**
+
+```powershell
+curl.exe -s -D - -o NUL "http://localhost:3334/stream/movie/tt0111161.json" |
+  Select-String "HTTP/|cache-control"
+```
+
+Esperado: `Cache-Control: private, max-age=120, stale-while-revalidate=300`.
+
+**d) Circuit breaker**
+
+```powershell
+wsl docker stop comet
+# 3 peticiones seguidas para superar BREAKER_FAILURE_THRESHOLD (default 3)
+1..3 | ForEach-Object { curl.exe -s -o NUL -w "%{time_total}s`n" "http://localhost:3334/stream/movie/tt0111161.json" }
+wsl docker logs --tail 40 stremio-unified | Select-String "BREAKER"
+wsl docker start comet
+```
+
+Esperado: `[BREAKER] Comet: abierto tras 3 fallos (cooldown 30000ms)`. Las
+peticiones siguientes ya no pagan los 5 s de timeout de Comet. Al levantarlo y
+esperar el cooldown, la primera petición de prueba devuelve
+`[BREAKER] Comet: cerrado`.
+
+**e) Caché negativa**
+
+Pedí dos veces un título sin streams y compará el tiempo de la primera contra
+la segunda. La segunda se sirve de memoria durante 60 s
+(`STREAM_NEGATIVE_CACHE_TTL`) sin volver a consultar proveedores.
+
+**f) Catálogo y metadata tolerantes a fallos**
+
+```powershell
+curl.exe -s -o NUL -w "catalog=%{http_code}`n" "http://localhost:3334/catalog/movie/trending_movies.json"
+curl.exe -s -o NUL -w "meta=%{http_code}`n"    "http://localhost:3334/meta/movie/tt0111161.json"
+```
+
+Esperado: **200** en ambos. Si Trakt falla, el catálogo devuelve `metas: []`
+con 200 y deja `[CATALOG] watched marks ...` en los logs; no un 500. `/meta`
+tiene 6 s de presupuesto (`META_DEADLINE_MS`) y, si se agota, devuelve la
+metadata base de TMDB.
+
+**g) Redis (opcional)**
+
+Sólo si `REDIS_URL` está definido. Pará el contenedor de Redis y mirá:
+
+```powershell
+wsl docker logs --tail 20 stremio-unified | Select-String "REDIS"
+```
+
+Esperado: `[REDIS] Reintentando en ...ms` sin que el addon deje de responder.
+`/health/ready` pasa a `degraded` (HTTP 200) y vuelve solo al levantar Redis.
+
+### 8.4 Verificar los manifiestos
 
 Todos los addons deben devolver un JSON con `id`, `version`, `resources` y `catalogs`:
 
@@ -730,7 +817,7 @@ foreach ($p in $addons) {
 }
 ```
 
-### 8.4 Verificar contenedores
+### 8.5 Verificar contenedores
 
 ```powershell
 wsl docker ps --format "table {{.Names}}\t{{.Status}}"
@@ -738,7 +825,7 @@ wsl docker ps --format "table {{.Names}}\t{{.Status}}"
 
 Todos deben estar `Up`. Si alguno está `Restarting`, revisá sus logs.
 
-### 8.5 Prueba funcional en Stremio
+### 8.6 Prueba funcional en Stremio
 
 1. Instalar el addon unificado.
 2. Abrir **Discover** y comprobar que aparecen los catálogos de Trakt.
@@ -750,7 +837,7 @@ Todos deben estar `Up`. Si alguno está `Restarting`, revisá sus logs.
 4. Abrir una serie y verificar los ✔️ por episodio.
 5. Reproducir un stream y confirmar que Real-Debrid responde.
 
-### 8.6 Probar backup y restore
+### 8.7 Probar backup y restore
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\backup.ps1

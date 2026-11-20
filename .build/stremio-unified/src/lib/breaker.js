@@ -52,9 +52,13 @@ export class CircuitBreaker {
   }
 
   recordSuccess() {
+    const wasOpen = this.state !== 'closed';
     this.failures = 0;
     this.halfOpenInFlight = 0;
     this.state = 'closed';
+    if (wasOpen && process.env.NODE_ENV !== 'test') {
+      console.log(`[BREAKER] ${this.name}: cerrado`);
+    }
   }
 
   recordFailure() {
@@ -62,8 +66,12 @@ export class CircuitBreaker {
     this.halfOpenInFlight = 0;
 
     if (this.state === 'half-open' || this.failures >= this.failureThreshold) {
+      const wasOpen = this.state === 'open';
       this.state = 'open';
       this.openedAt = Date.now();
+      if (!wasOpen && process.env.NODE_ENV !== 'test') {
+        console.warn(`[BREAKER] ${this.name}: abierto tras ${this.failures} fallos (cooldown ${this.cooldownMs}ms)`);
+      }
     }
   }
 
