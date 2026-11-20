@@ -606,7 +606,12 @@ ACTION_SECRET=<openssl rand -hex 32>
 ACTION_TTL_SECONDS=604800
 # Opcional: URL pública si hay túnel/proxy (tiene prioridad sobre SERVER_URL).
 PUBLIC_URL=
-TRUST_PROXY=1
+# 1 sólo si hay un proxy de confianza delante (Caddy/Cloudflare/Tailscale).
+# Con los puertos publicados directamente en la LAN, dejar 0.
+TRUST_PROXY=0
+# Opcional: protege /configure y /api/server-info. El primer acceso es
+# /configure?token=... y luego se usa una cookie HttpOnly.
+CONFIGURE_TOKEN=
 ```
 
 Para actualizar las credenciales y reiniciar el addon en un paso:
@@ -1056,6 +1061,18 @@ wsl docker builder prune
 - Real-Debrid API key y tokens de Trakt son credenciales sensibles: rotarlas si se filtran.
 - Si se publica el servidor, usar HTTPS (Caddy + dominio) y contraseñas únicas.
 - El DNS propio (`compose/dns.yml`) solo resuelve `homeserver`; no es obligatorio.
+- **`TRUST_PROXY=1` sólo con un proxy de confianza delante.** El contenedor
+  publica 3334/3443 directamente en la LAN; con `TRUST_PROXY=1` un cliente puede
+  falsear `X-Forwarded-For` y saltar el rate limit.
+- **`CONFIGURE_TOKEN`**: si el addon se expone por túnel/dominio, definilo. La
+  primera visita a `/configure?token=...` se cambia por una cookie `HttpOnly` de
+  12 h y la URL queda limpia. `/api/server-info` también queda protegido.
+- **Trakt OAuth**: el token ya no se valida por query string (`/auth/trakt/status`
+  usa `Authorization: Bearer`). El callback usa `postMessage` con un
+  `targetOrigin` concreto y un nonce de un solo uso, nunca `'*'`.
+- **Pendiente crítico:** la config completa (incluidos tokens) sigue viajando en
+  la URL de instalación. La solución definitiva es `configId` server-side
+  cifrado con revocación (Fase 3 del roadmap).
 
 ---
 
@@ -1071,7 +1088,7 @@ wsl docker builder prune
 - [x] AIOStreams self-hosted
 - [x] Addon unificado: catálogos, metadata, streams y acciones Trakt
 - [x] Addon unificado dockerizado (`compose/unified.yml`) con healthcheck y hardening
-- [x] Tests del addon unificado (`npm test`: 23 tests) y lint (`npm run lint`)
+- [x] Tests del addon unificado (`npm test`: 82 tests) y lint (`npm run lint`)
 - [x] Acciones Trakt firmadas con HMAC + expiración
 - [x] `helmet` + CSP, compresión, rate limit y límite de body
 - [x] Backup/restore con dumps de PostgreSQL

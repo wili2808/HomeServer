@@ -691,7 +691,25 @@ metadata y streams (AIOStreams + fallbacks) funcionando en PC y TV.
 - Tests nuevos: `tests/timeout.test.js` y casos de historial ligero en
   `tests/trakt.test.js`.
 
+### Bloque 3 implementado (seguridad)
+
+| Área | Cambio |
+|---|---|
+| `src/lib/security.js` | **Nuevo**: `parseCookies()`, `safeEqual()` (timing-safe), `sanitizeOrigin()`/`requestOrigin()` |
+| `src/auth/trakt.js` | `/status` recibe el token por `Authorization`/`X-Trakt-Token`, no por query; `/login` guarda origen del opener + nonce; `/callback` los devuelve en el hash; `requireConfigureToken` usa header/cookie |
+| `public/index.html` | Estado de Trakt por cabecera; nonce de un solo uso; el listener de `message` valida origen y nonce; `postMessage` con `targetOrigin` concreto (nunca `'*'`) |
+| `src/app.js` | `requireConfigureAccess`: token para `/configure` y `/api/server-info`, cookie `HttpOnly` de 12 h y rate limit propio |
+| `compose/unified.yml` | Se quitó `TRUST_PROXY: "1"` hardcodeado; ahora se decide en `.env.unified` |
+| `.env.unified.example` | `TRUST_PROXY=0` por defecto (1 sólo con proxy de confianza) |
+
+### Validación
+
+- `npm test`: **82 tests en 15 suites**.
+- `npm run lint`: limpio.
+- Test nuevo: `tests/security.test.js`.
+
 ### Pendiente
 
-- Bloque 3: hotfixes de seguridad (token fuera de la query, `postMessage` con
-  origen concreto, `/configure` protegido, bind del puerto en compose).
+- Fase 1.4 / Fase 3: config server-side con `configId` cifrado y revocación
+  (elimina los tokens de la URL), tokens fuera de `localStorage` y CSP sin
+  `'unsafe-inline'`.

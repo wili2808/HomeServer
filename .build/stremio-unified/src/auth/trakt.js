@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { postgresPool } from '../db/postgres.js';
 import { getCached } from '../middleware/cache.js';
 import { serverBase } from '../config.js';
+import { parseCookies, safeEqual, sanitizeOrigin, requestOrigin } from '../lib/security.js';
 
 const TRAKT_API = 'https://api.trakt.tv';
 const TRAKT_CLIENT_ID = process.env.TRAKT_CLIENT_ID;
@@ -37,8 +38,10 @@ function escapeHtml(value) {
 function requireConfigureToken(req, res, next) {
   const expected = process.env.CONFIGURE_TOKEN;
   if (!expected) return next();
-  const provided = req.get('x-configure-token') || req.query.token;
-  if (provided !== expected) {
+  // Header o cookie HttpOnly. Ya no se acepta `?token=`: quedaba en logs de
+  // acceso y en el historial del navegador.
+  const provided = req.get('x-configure-token') || parseCookies(req).configure_token;
+  if (!safeEqual(provided, expected)) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
   next();
@@ -345,7 +348,11 @@ router.get('/login', async (req, res) => {
   cleanupPkceStore();
   const state = generateConfigId();
   const { verifier, challenge } = createPkcePair();
-  pkceStore.set(state, { verifier, createdAt: Date.now() });
+  // El nonce permite al opener validar el mensaje; el origen se usa como
+  // `targetOrigin` concreto al devolver el token por postMessage.
+  const nonce = typeof req.query.nonce === 'string' ? req.query.nonce.slice(0, 128) : '';
+  const openerOrigin = requestOrigin(req);
+  pkceStore.set(state, { verifier, createdAt: Date.now(), openerOrigin, nonce });
 
   const authUrl = `${AUTHORIZE_URL}?response_type=code`
     + `&client_id=${encodeURIComponent(clientId)}`
@@ -406,7 +413,19 @@ router.get('/callback', async (req, res) => {
       configId
     })).toString('base64');
 
-    res.redirect(`${SERVER_URL}/configure#tokens=${encodeURIComponent(tokenBase64)}&username=${encodeURIComponent(username)}&configId=${configId}`);
+    // El hash transporta el token (igual que antes), pero también el origen y
+    // el nonce para que /configure pueda responder con un `targetOrigin`
+    // concreto en lugar de `'*'`.
+    const hash = new URLSearchParams({
+      tokens: tokenBase64,
+      username,
+      configId
+    });
+    const openerOrigin = sanitizeOrigin(pkce?.openerOrigin);
+    if (openerOrigin) hash.set('openerOrigin', openerOrigin);
+    if (pkce?.nonce) hash.set('nonce', pkce.nonce);
+
+    res.redirect(`${SERVER_URL}/configure#${hash.toString()}`);
   } catch (err) {
     res.send(`
       <html><body style="font-family:sans-serif;padding:40px;background:#1a1a1a;color:#e0e0e0">
@@ -571,8 +590,14 @@ router.post('/refresh', requireConfigureToken, async (req, res) => {
 });
 
 router.get('/status', async (req, res) => {
-  const { configId, access_token } = req.query;
-  if (!configId && !access_token) return res.json({ authenticated: false });
+  const { configId } = req.query;
+  // El token va en cabecera (Authorization o X-Trakt-Token), nunca en la query:
+  // los query strings terminan en logs de acceso y proxies.
+  const auth = req.get('authorization') || '';
+  const accessToken = auth.toLowerCase().startsWith('bearer ')
+    ? auth.slice(7).trim()
+    : (req.get('x-trakt-token') || '');
+  if (!configId && !accessToken) return res.json({ authenticated: false });
 
   try {
     if (configId && HAS_DB) {
@@ -581,9 +606,9 @@ router.get('/status', async (req, res) => {
     }
 
     // URL storage mode: verify access_token by fetching user profile
-    if (access_token) {
+    if (accessToken) {
       try {
-        const userData = await getUserProfile(access_token, TRAKT_CLIENT_ID);
+        const userData = await getUserProfile(accessToken, TRAKT_CLIENT_ID);
         const username = userData.user?.username || null;
         return res.json({ authenticated: true, username, storage: 'url' });
       } catch {

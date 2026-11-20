@@ -54,6 +54,9 @@ async function start() {
     if (!process.env.ACTION_SECRET) {
       console.warn('[SECURITY] ACTION_SECRET no definido — se usa un secreto de desarrollo');
     }
+    if (!process.env.CONFIGURE_TOKEN) {
+      console.warn('[SECURITY] CONFIGURE_TOKEN no definido — /configure accesible sin token');
+    }
     if (!process.env.PUBLIC_URL) {
       console.warn('[CONFIG] PUBLIC_URL no definido — se usa el origen de cada request');
     }

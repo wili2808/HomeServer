@@ -12,6 +12,7 @@ import { parseConfig, publicBase, hashConfig } from './config.js';
 import { postgresPool } from './db/postgres.js';
 import { redisClient, isRedisReady } from './db/redis.js';
 import { intEnv } from './lib/env.js';
+import { parseCookies, safeEqual } from './lib/security.js';
 import traktAuthRouter from './auth/trakt.js';
 import catalogRouter from './routes/catalog.js';
 import metaRouter from './routes/meta.js';
@@ -31,6 +32,44 @@ const TRUST_PROXY = process.env.TRUST_PROXY;
 // vuelve al default en lugar de romper el rate limit.
 const rateLimitMax = intEnv('RATE_LIMIT_MAX', 600, { min: 30 });
 const authRateLimitMax = intEnv('AUTH_RATE_LIMIT_MAX', 30, { min: 10 });
+const configureRateLimitMax = intEnv('CONFIGURE_RATE_LIMIT_MAX', 60, { min: 5 });
+const CONFIGURE_TOKEN = process.env.CONFIGURE_TOKEN || '';
+
+/**
+ * Protege /configure cuando `CONFIGURE_TOKEN` está definido.
+ * - Primer acceso: `/configure?token=...`; se cambia por una cookie HttpOnly y
+ *   se redirige sin el token en la URL.
+ * - Accesos siguientes: cookie o header `X-Configure-Token`.
+ * Sin `CONFIGURE_TOKEN` el comportamiento es el de siempre (LAN).
+ */
+function requireConfigureAccess(req, res, next) {
+  if (!CONFIGURE_TOKEN) return next();
+
+  const provided = req.get('x-configure-token')
+    || parseCookies(req).configure_token
+    || req.query.token;
+
+  if (!safeEqual(provided, CONFIGURE_TOKEN)) {
+    return res.status(401).type('text/plain').send(
+      'Configuración protegida. Abre /configure?token=<CONFIGURE_TOKEN>.'
+    );
+  }
+
+  if (req.query.token) {
+    res.cookie('configure_token', CONFIGURE_TOKEN, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: req.secure,
+      maxAge: 12 * 60 * 60 * 1000,
+      path: '/'
+    });
+    const url = new URL(req.originalUrl, 'http://local');
+    url.searchParams.delete('token');
+    return res.redirect(url.pathname + (url.search || ''));
+  }
+
+  next();
+}
 
 /**
  * Construye la app Express. No abre puertos ni inicializa DB/Redis.
@@ -132,7 +171,7 @@ export function createApp() {
   });
 
   // Info para /configure: la página necesita la URL pública/LAN.
-  app.get('/api/server-info', (req, res) => {
+  app.get('/api/server-info', requireConfigureAccess, (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json({
       serverUrl: publicBase(req),
@@ -159,7 +198,15 @@ export function createApp() {
   });
 
   // ─── Configuración ──────────────────────────────────
-  app.get('/configure', (req, res) => {
+  app.use('/configure', rateLimit({
+    windowMs: 60_000,
+    limit: configureRateLimitMax,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many configure requests' }
+  }));
+
+  app.get('/configure', requireConfigureAccess, (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.sendFile(join(publicDir, 'index.html'));
   });

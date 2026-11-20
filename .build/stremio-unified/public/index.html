@@ -629,7 +629,10 @@ async function checkTraktStatus() {
 
   // Try to verify via status endpoint
   try {
-    const r = await fetch(SERVER + '/auth/trakt/status?access_token=' + encodeURIComponent(tokenInput.value || ''));
+    const token = tokenInput.value || '';
+    const r = await fetch(SERVER + '/auth/trakt/status', {
+      headers: token ? { Authorization: 'Bearer ' + token } : {}
+    });
     const data = await r.json();
     if (data.authenticated) {
       const user = data.username || data.user?.username || data.user?.name || 'Usuario Trakt';
@@ -668,7 +671,10 @@ document.getElementById('traktRefreshBtn').addEventListener('click', checkTraktS
 // Trakt login — open in same window for OOB/postMessage flow
 document.getElementById('traktLoginBtn').addEventListener('click', (e) => {
   e.preventDefault();
-  const loginUrl = SERVER + '/auth/trakt/login';
+  // Nonce de un solo uso: el opener sólo acepta el postMessage que lo repita.
+  const nonce = (window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`);
+  sessionStorage.setItem('trakt_auth_nonce', nonce);
+  const loginUrl = SERVER + '/auth/trakt/login?nonce=' + encodeURIComponent(nonce);
   // Try popup
   const w = window.open(loginUrl, 'trakt-login', 'width=600,height=700');
   if (!w) {
@@ -679,13 +685,25 @@ document.getElementById('traktLoginBtn').addEventListener('click', (e) => {
 
 // Listen for postMessage from auth popup
 window.addEventListener('message', (e) => {
-  if (e.data?.type === 'trakt-auth') {
-    localStorage.setItem('trakt_access_token', e.data.access_token);
-    localStorage.setItem('trakt_user', e.data.user);
-    document.getElementById('accessToken').value = e.data.access_token;
-    checkTraktStatus();
-    showToast('Conectado a Trakt correctamente');
+  if (e.data?.type !== 'trakt-auth') return;
+
+  // Validar origen (http/https) y nonce antes de tocar localStorage.
+  try {
+    const origin = new URL(e.origin);
+    if (origin.protocol !== 'http:' && origin.protocol !== 'https:') return;
+  } catch {
+    return;
   }
+
+  const expectedNonce = sessionStorage.getItem('trakt_auth_nonce');
+  if (!expectedNonce || e.data.nonce !== expectedNonce) return;
+  sessionStorage.removeItem('trakt_auth_nonce');
+
+  localStorage.setItem('trakt_access_token', e.data.access_token);
+  localStorage.setItem('trakt_user', e.data.user);
+  document.getElementById('accessToken').value = e.data.access_token;
+  checkTraktStatus();
+  showToast('Conectado a Trakt correctamente');
 });
 
 // ─── Device Code Flow (recomendado para TV) ──────────────
@@ -1128,6 +1146,8 @@ function handleCallback() {
   const params = new URLSearchParams(hash);
   const tokenB64 = params.get('tokens');
   const username = params.get('username');
+  const openerOriginParam = params.get('openerOrigin');
+  const nonce = params.get('nonce');
 
   if (tokenB64) {
     try {
@@ -1140,16 +1160,25 @@ function handleCallback() {
         document.getElementById('accessToken').value = token;
 
         // If in popup, notify opener and close.
-        // targetOrigin '*' is required because the popup may be served from
-        // localhost (OAuth callback, loopback) while the opener page was opened
-        // from the LAN IP (e.g. http://192.168.100.13:3334). Using the popup's
-        // own origin would silently drop the message in that case.
+        // targetOrigin concreto: el origen del opener viaja por el flujo OAuth
+        // (el server lo toma del Host del /login). Nunca '*' porque el mensaje
+        // contiene el access_token.
         if (window.opener) {
+          let targetOrigin = window.location.origin;
+          if (openerOriginParam) {
+            try {
+              const parsed = new URL(openerOriginParam);
+              if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                targetOrigin = parsed.origin;
+              }
+            } catch { /* usar el origen actual */ }
+          }
           window.opener.postMessage({
             type: 'trakt-auth',
             access_token: token,
-            user: username || 'TraktUser'
-          }, '*');
+            user: username || 'TraktUser',
+            nonce: nonce || ''
+          }, targetOrigin);
           window.close();
         }
       }

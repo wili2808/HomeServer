@@ -23,8 +23,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3334
-      # Detrás de Caddy/Túnel hay que confiar en X-Forwarded-*.
-      TRUST_PROXY: "1"
+      # TRUST_PROXY se toma de .env.unified. Poner 1 SÓLO si hay un proxy de
+      # confianza delante (Caddy/Cloudflare/Tailscale); con el puerto publicado
+      # directamente, TRUST_PROXY=1 permite falsear X-Forwarded-For.
       # HTTPS local para instalar en la TV (certificados montados abajo).
       HTTPS_PORT: 3443
       TLS_CERT: /certs/fullchain.pem
