@@ -13,7 +13,7 @@ describe('Trakt API', () => {
       })
     );
 
-    const result = await fetchTrendingContent('movies', 1, 20, TRAKT_CLIENT_ID);
+    const result = await fetchTrendingContent('movies', TRAKT_CLIENT_ID, { skip: 0, limit: 20 });
     expect(result).toHaveLength(1);
     expect(result[0].movie.title).toBe('Test');
   });

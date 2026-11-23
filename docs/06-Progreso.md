@@ -708,8 +708,26 @@ metadata y streams (AIOStreams + fallbacks) funcionando en PC y TV.
 - `npm run lint`: limpio.
 - Test nuevo: `tests/security.test.js`.
 
+### Bloque 4 implementado (paginación de catálogos)
+
+| Área | Cambio |
+|---|---|
+| `src/api/trakt.js` | **Nuevo** `fetchWindow()`: pide `page`/`limit` y recorta; máximo 2 requests si `skip` no cae en el borde |
+| `src/api/trakt.js` | `fetchTrendingContent`/`fetchPopularContent`/`fetchWatchlist`/`fetchRecommendations` aceptan `{ skip, limit }` y cachean por ventana |
+| `src/api/trakt.js` | **Nuevas** `fetchWatchedShowsPage()`/`fetchWatchedMoviesPage()` sin `extended=progress`; el desglose de episodios queda sólo para `/meta` |
+| `src/routes/catalog.js` | `buildFetchers()` devuelve la ventana exacta; se eliminó el `slice()` local y el cálculo de `page` |
+
+### Validación
+
+- `npm test`: **86 tests en 15 suites**.
+- `npm run lint`: limpio.
+- Tests nuevos: ventana en el borde, ventana que cruza dos páginas y series
+  sin `extended=progress`.
+
 ### Pendiente
 
+- Fase 2: #11 (caché por ruta y revalidación real en segundo plano), #12
+  (limitador global TMDB/Trakt) y #13 (límites de recursos + CI).
 - Fase 1.4 / Fase 3: config server-side con `configId` cifrado y revocación
   (elimina los tokens de la URL), tokens fuera de `localStorage` y CSP sin
   `'unsafe-inline'`.

@@ -57,6 +57,35 @@ async function fetchAllPages(urlBuilder, headers, { maxPages = 10 } = {}) {
   return allItems;
 }
 
+/**
+ * Pide la ventana `[skip, skip + limit)` sin descargar la lista completa.
+ *
+ * Trakt pagina de a `limit`; si `skip` no cae justo en el borde de página
+ * hacen falta como máximo dos requests y se recorta el sobrante. Antes cada
+ * catálogo traía hasta 10 páginas × 100 ítems y recién ahí hacía `slice()`.
+ */
+async function fetchWindow(urlBuilder, headers, { skip = 0, limit = 20 } = {}) {
+  const startPage = Math.floor(skip / limit) + 1;
+  const offset = skip % limit;
+  const wanted = offset + limit;
+  const items = [];
+
+  for (let index = 0; index < 2 && items.length < wanted; index++) {
+    const page = startPage + index;
+    const res = await fetch(urlBuilder(page, limit), {
+      headers,
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    });
+    if (!res.ok) throw traktError(res.status);
+    const batch = await res.json();
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    items.push(...batch);
+    if (batch.length < limit) break;
+  }
+
+  return items.slice(offset, offset + limit);
+}
+
 export async function fetchWatchedShows(accessToken, clientId) {
   const cacheKey = `watched_shows_${hashToken(accessToken)}`;
   // Trakt cambió sus endpoints "watched" (enforced desde junio 2026): por
@@ -74,6 +103,32 @@ export async function fetchWatchedMovies(accessToken, clientId) {
   return getCached(cacheKey, WATCHED_CACHE_TTL, () => fetchAllPages(
     page => `${TRAKT_API}/users/me/watched/movies?page=${page}&limit=100`,
     authHeaders(accessToken, clientId)
+  ));
+}
+
+/**
+ * Ventana del historial de series para los catálogos.
+ *
+ * No pide `extended=progress`: los catálogos sólo necesitan `show.ids` y
+ * metadatos, no temporadas/episodios. El desglose completo sigue en
+ * `fetchWatchedShows()`, que usan los ✔️ de `/meta`.
+ */
+export async function fetchWatchedShowsPage(accessToken, clientId, { skip = 0, limit = 20 } = {}) {
+  const cacheKey = `watched_shows_${hashToken(accessToken)}_page_${skip}_${limit}`;
+  return getCached(cacheKey, WATCHED_CACHE_TTL, () => fetchWindow(
+    (page, perPage) => `${TRAKT_API}/users/me/watched/shows?page=${page}&limit=${perPage}`,
+    authHeaders(accessToken, clientId),
+    { skip, limit }
+  ));
+}
+
+/** Ventana del historial de películas para los catálogos. */
+export async function fetchWatchedMoviesPage(accessToken, clientId, { skip = 0, limit = 20 } = {}) {
+  const cacheKey = `watched_movies_${hashToken(accessToken)}_page_${skip}_${limit}`;
+  return getCached(cacheKey, WATCHED_CACHE_TTL, () => fetchWindow(
+    (page, perPage) => `${TRAKT_API}/users/me/watched/movies?page=${page}&limit=${perPage}`,
+    authHeaders(accessToken, clientId),
+    { skip, limit }
   ));
 }
 
@@ -127,18 +182,22 @@ export function clearWatchedCache(accessToken) {
   invalidateCache(`watched_movie_ids_${token}`);
 }
 
-export async function fetchTrendingContent(type, page = 1, limit = 20, clientId) {
-  const key = `trakt_trending_${type}_${page}_${limit}_${hashToken(clientId)}`;
-  return getCached(key, PUBLIC_CACHE_TTL, () =>
-    traktGet(`${TRAKT_API}/${type}/trending?page=${page}&limit=${limit}`, defaultHeaders(clientId))
-  );
+export async function fetchTrendingContent(type, clientId, { skip = 0, limit = 20 } = {}) {
+  const key = `trakt_trending_${type}_${skip}_${limit}_${hashToken(clientId)}`;
+  return getCached(key, PUBLIC_CACHE_TTL, () => fetchWindow(
+    (page, perPage) => `${TRAKT_API}/${type}/trending?page=${page}&limit=${perPage}`,
+    defaultHeaders(clientId),
+    { skip, limit }
+  ));
 }
 
-export async function fetchPopularContent(type, page = 1, limit = 20, clientId) {
-  const key = `trakt_popular_${type}_${page}_${limit}_${hashToken(clientId)}`;
-  return getCached(key, PUBLIC_CACHE_TTL, () =>
-    traktGet(`${TRAKT_API}/${type}/popular?page=${page}&limit=${limit}`, defaultHeaders(clientId))
-  );
+export async function fetchPopularContent(type, clientId, { skip = 0, limit = 20 } = {}) {
+  const key = `trakt_popular_${type}_${skip}_${limit}_${hashToken(clientId)}`;
+  return getCached(key, PUBLIC_CACHE_TTL, () => fetchWindow(
+    (page, perPage) => `${TRAKT_API}/${type}/popular?page=${page}&limit=${perPage}`,
+    defaultHeaders(clientId),
+    { skip, limit }
+  ));
 }
 
 export async function fetchUserSettings(accessToken, clientId) {
@@ -148,18 +207,20 @@ export async function fetchUserSettings(accessToken, clientId) {
   );
 }
 
-export async function fetchWatchlist(type, accessToken, clientId) {
-  const key = `watchlist_${type}_${hashToken(accessToken)}`;
-  return getCached(key, LIST_CACHE_TTL, () => fetchAllPages(
-    page => `${TRAKT_API}/users/me/watchlist/${type}?page=${page}&limit=100`,
-    authHeaders(accessToken, clientId)
+export async function fetchWatchlist(type, accessToken, clientId, { skip = 0, limit = 20 } = {}) {
+  const key = `watchlist_${type}_${hashToken(accessToken)}_page_${skip}_${limit}`;
+  return getCached(key, LIST_CACHE_TTL, () => fetchWindow(
+    (page, perPage) => `${TRAKT_API}/users/me/watchlist/${type}?page=${page}&limit=${perPage}`,
+    authHeaders(accessToken, clientId),
+    { skip, limit }
   ));
 }
 
-export async function fetchRecommendations(type, accessToken, clientId) {
-  const key = `recommendations_${type}_${hashToken(accessToken)}`;
-  return getCached(key, LIST_CACHE_TTL, () => fetchAllPages(
-    page => `${TRAKT_API}/recommendations/${type}?ignore_collected=true&ignore_watchlisted=true&page=${page}&limit=100`,
-    authHeaders(accessToken, clientId)
+export async function fetchRecommendations(type, accessToken, clientId, { skip = 0, limit = 20 } = {}) {
+  const key = `recommendations_${type}_${hashToken(accessToken)}_page_${skip}_${limit}`;
+  return getCached(key, LIST_CACHE_TTL, () => fetchWindow(
+    (page, perPage) => `${TRAKT_API}/recommendations/${type}?ignore_collected=true&ignore_watchlisted=true&page=${page}&limit=${perPage}`,
+    authHeaders(accessToken, clientId),
+    { skip, limit }
   ));
 }

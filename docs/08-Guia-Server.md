@@ -790,7 +790,16 @@ con 200 y deja `[CATALOG] watched marks ...` en los logs; no un 500. `/meta`
 tiene 6 s de presupuesto (`META_DEADLINE_MS`) y, si se agota, devuelve la
 metadata base de TMDB.
 
-**g) Redis (opcional)**
+**g) Paginación de catálogos (Fase 2)**
+
+```powershell
+curl.exe -s -o NUL -w "skip4000=%{http_code} total=%{time_total}s`n" "http://localhost:3334/catalog/movie/trending_movies/skip=4000.json"
+```
+
+Esperado: 200 y una latencia parecida a `skip=0`. Antes ese pedido descargaba
+hasta 1.000 ítems de Trakt para mostrar 20; ahora pide una sola página.
+
+**h) Redis (opcional)**
 
 Sólo si `REDIS_URL` está definido. Pará el contenedor de Redis y mirá:
 

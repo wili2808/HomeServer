@@ -4,8 +4,8 @@ import {
   fetchPopularContent,
   fetchWatchlist,
   fetchRecommendations,
-  fetchWatchedShows,
-  fetchWatchedMovies,
+  fetchWatchedShowsPage,
+  fetchWatchedMoviesPage,
   fetchWatchedShowIds,
   fetchWatchedMovieIds
 } from '../api/trakt.js';
@@ -81,22 +81,16 @@ async function fetchWatchedIds(config, clientId, traktType) {
 
 function buildFetchers(clientId) {
   return {
-    trending_movies: (_config, page) => fetchTrendingContent('movies', page, PAGE_SIZE, clientId),
-    trending_series: (_config, page) => fetchTrendingContent('shows', page, PAGE_SIZE, clientId),
-    popular_movies: (_config, page) => fetchPopularContent('movies', page, PAGE_SIZE, clientId),
-    popular_series: (_config, page) => fetchPopularContent('shows', page, PAGE_SIZE, clientId),
-    watchlist_movies: config => fetchWatchlist('movies', config.access_token, clientId),
-    watchlist_series: config => fetchWatchlist('shows', config.access_token, clientId),
-    recommendations_movies: config => fetchRecommendations('movies', config.access_token, clientId),
-    recommendations_series: config => fetchRecommendations('shows', config.access_token, clientId),
-    watched_movies: async config => {
-      const data = await fetchWatchedMovies(config.access_token, clientId);
-      return (data || []).map(m => ({ movie: m.movie }));
-    },
-    watched_series: async config => {
-      const data = await fetchWatchedShows(config.access_token, clientId);
-      return (data || []).map(s => ({ show: s.show }));
-    }
+    trending_movies: (_config, window) => fetchTrendingContent('movies', clientId, window),
+    trending_series: (_config, window) => fetchTrendingContent('shows', clientId, window),
+    popular_movies: (_config, window) => fetchPopularContent('movies', clientId, window),
+    popular_series: (_config, window) => fetchPopularContent('shows', clientId, window),
+    watchlist_movies: (config, window) => fetchWatchlist('movies', config.access_token, clientId, window),
+    watchlist_series: (config, window) => fetchWatchlist('shows', config.access_token, clientId, window),
+    recommendations_movies: (config, window) => fetchRecommendations('movies', config.access_token, clientId, window),
+    recommendations_series: (config, window) => fetchRecommendations('shows', config.access_token, clientId, window),
+    watched_movies: (config, window) => fetchWatchedMoviesPage(config.access_token, clientId, window),
+    watched_series: (config, window) => fetchWatchedShowsPage(config.access_token, clientId, window)
   };
 }
 
@@ -108,7 +102,6 @@ router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => 
   }
 
   const { skip } = parseExtra(extra);
-  const page = Math.floor(skip / PAGE_SIZE) + 1;
   const clientId = resolveClientId(config);
 
   if (!clientId) {
@@ -139,12 +132,10 @@ router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => 
         })
       : Promise.resolve(null);
 
-    const items = await fetcher(config, page);
-    // Tendencias/populares ya vienen paginadas por Trakt; las listas propias
-    // (watchlist/recomendaciones/visto) se paginan acá.
-    const paginated = Array.isArray(items)
-      ? (requiresAuth ? items.slice(skip, skip + PAGE_SIZE) : items.slice(0, PAGE_SIZE))
-      : [];
+    const items = await fetcher(config, { skip, limit: PAGE_SIZE });
+    // Trakt ya devolvió exactamente la ventana pedida: no hay que traer 1.000
+    // ítems para recortar 20 acá.
+    const paginated = Array.isArray(items) ? items : [];
 
     const [metasRaw, watchedIds] = await Promise.all([
       mapLimit(paginated, TMDB_CONCURRENCY, async item => {

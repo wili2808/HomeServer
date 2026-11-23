@@ -2,6 +2,9 @@ import { jest } from '@jest/globals';
 import {
   fetchWatchedShows,
   fetchWatchedMovies,
+  fetchWatchedShowsPage,
+  fetchWatchedMoviesPage,
+  fetchWatchlist,
   fetchWatchedShowIds,
   fetchWatchedMovieIds
 } from '../src/api/trakt.js';
@@ -76,5 +79,56 @@ describe('trakt watched', () => {
 
     const ids = await fetchWatchedMovieIds('token-movie-ids', 'client');
     expect([...ids]).toEqual(['tt0133093']);
+  });
+
+  it('pide sólo la página necesaria cuando skip cae en el borde', async () => {
+    global.fetch = mockPages(10, page => Array.from({ length: 20 }, (_, i) => ({
+      movie: { ids: { imdb: `tt${page}-${i}` } }
+    })));
+
+    const data = await fetchWatchlist('movies', 'token-window', 'client', { skip: 40, limit: 20 });
+    const urls = global.fetch.mock.calls.map(c => new URL(String(c[0])));
+
+    expect(urls).toHaveLength(1);
+    expect(urls[0].searchParams.get('page')).toBe('3');
+    expect(urls[0].searchParams.get('limit')).toBe('20');
+    expect(data).toHaveLength(20);
+    expect(data[0].movie.ids.imdb).toBe('tt3-0');
+  });
+
+  it('pide dos páginas y recorta cuando skip no cae en el borde', async () => {
+    global.fetch = mockPages(10, page => Array.from({ length: 20 }, (_, i) => ({
+      show: { ids: { imdb: `tt${page}-${i}` } }
+    })));
+
+    const data = await fetchWatchedShowsPage('token-window-2', 'client', { skip: 50, limit: 20 });
+    const pages = global.fetch.mock.calls.map(c => new URL(String(c[0])).searchParams.get('page'));
+
+    expect(pages).toEqual(['3', '4']);
+    expect(data).toHaveLength(20);
+    expect(data[0].show.ids.imdb).toBe('tt3-10');
+    expect(data[19].show.ids.imdb).toBe('tt4-9');
+  });
+
+  it('la ventana de series no pide extended=progress', async () => {
+    global.fetch = mockPages(10, () => []);
+
+    await fetchWatchedShowsPage('token-window-3', 'client', { skip: 0, limit: 20 });
+    const url = String(global.fetch.mock.calls[0][0]);
+
+    expect(url).toContain('/users/me/watched/shows');
+    expect(url).not.toContain('extended=progress');
+    expect(url).toContain('limit=20');
+  });
+
+  it('la ventana de películas usa page/limit de Trakt', async () => {
+    global.fetch = mockPages(10, page => [{ movie: { ids: { imdb: `tt-m-${page}` } } }]);
+
+    const data = await fetchWatchedMoviesPage('token-window-4', 'client', { skip: 100, limit: 20 });
+    const url = new URL(String(global.fetch.mock.calls[0][0]));
+
+    expect(url.searchParams.get('page')).toBe('6');
+    expect(url.searchParams.get('limit')).toBe('20');
+    expect(data[0].movie.ids.imdb).toBe('tt-m-6');
   });
 });
