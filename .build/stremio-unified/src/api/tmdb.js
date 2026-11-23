@@ -1,8 +1,10 @@
 import { getCached } from '../middleware/cache.js';
 import { hashToken } from '../config.js';
+import { limitedFetch, tmdbLimiter } from '../lib/limiter.js';
 
 const TMDB_API = 'https://api.themoviedb.org/3';
 const TMDB_IMG = 'https://image.tmdb.org/t/p';
+const tmdbRequest = limitedFetch(tmdbLimiter);
 
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 
@@ -12,7 +14,7 @@ const CATALOG_TTL = 7 * 24 * 60 * 60; // 7 días
 
 async function tmdbFetch(url, attempt = 0) {
   try {
-    const res = await fetch(url, {
+    const res = await tmdbRequest(url, {
       headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
       signal: AbortSignal.timeout(8000)
     });

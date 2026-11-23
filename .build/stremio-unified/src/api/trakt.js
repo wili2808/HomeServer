@@ -1,9 +1,11 @@
 import { getCached, invalidateCache } from '../middleware/cache.js';
 import { hashToken } from '../config.js';
 import { intEnv } from '../lib/env.js';
+import { limitedFetch, traktLimiter } from '../lib/limiter.js';
 
 const TRAKT_API = 'https://api.trakt.tv';
 const TIMEOUT_MS = intEnv('TRAKT_TIMEOUT_MS', 8_000, { min: 1_000 });
+const traktFetch = limitedFetch(traktLimiter);
 
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -38,7 +40,7 @@ function traktError(status) {
 }
 
 async function traktGet(url, headers) {
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await traktFetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw traktError(res.status);
   return res.json();
 }
@@ -46,7 +48,7 @@ async function traktGet(url, headers) {
 async function fetchAllPages(urlBuilder, headers, { maxPages = 10 } = {}) {
   const allItems = [];
   for (let page = 1; page <= maxPages; page++) {
-    const res = await fetch(urlBuilder(page), { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await traktFetch(urlBuilder(page), { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw traktError(res.status);
     const items = await res.json();
     if (!Array.isArray(items) || items.length === 0) break;
@@ -72,7 +74,7 @@ async function fetchWindow(urlBuilder, headers, { skip = 0, limit = 20 } = {}) {
 
   for (let index = 0; index < 2 && items.length < wanted; index++) {
     const page = startPage + index;
-    const res = await fetch(urlBuilder(page, limit), {
+    const res = await traktFetch(urlBuilder(page, limit), {
       headers,
       signal: AbortSignal.timeout(TIMEOUT_MS)
     });

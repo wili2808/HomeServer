@@ -724,10 +724,26 @@ metadata y streams (AIOStreams + fallbacks) funcionando en PC y TV.
 - Tests nuevos: ventana en el borde, ventana que cruza dos páginas y series
   sin `extended=progress`.
 
+### Bloque 5 implementado (límite de concurrencia)
+
+| Área | Cambio |
+|---|---|
+| `src/lib/limiter.js` | **Nuevo**: `createLimiter()` (semáforo FIFO con cola acotada), `limitedFetch()`, `traktLimiter` (4 slots) y `tmdbLimiter` (8) |
+| `src/api/trakt.js` | `traktGet`, `fetchAllPages` y `fetchWindow` usan `traktFetch`; un hit de caché no consume slot |
+| `src/api/tmdb.js` | `tmdbFetch` usa `tmdbRequest`; se mantiene el retry ante 429 |
+| `.env.example` / `.env.unified.example` | `TRAKT_MAX_CONCURRENCY=4`, `TMDB_MAX_CONCURRENCY=8`, `API_QUEUE_LIMIT=500` |
+
+### Validación
+
+- `npm test`: **90 tests en 16 suites**.
+- `npm run lint`: limpio.
+- Test nuevo: `tests/limiter.test.js` (concurrencia máxima, FIFO, cola llena y
+  liberación del slot cuando la tarea falla).
+
 ### Pendiente
 
-- Fase 2: #11 (caché por ruta y revalidación real en segundo plano), #12
-  (limitador global TMDB/Trakt) y #13 (límites de recursos + CI).
+- Fase 2: #11 (caché por ruta y revalidación real en segundo plano) y #13
+  (límites de recursos + CI).
 - Fase 1.4 / Fase 3: config server-side con `configId` cifrado y revocación
   (elimina los tokens de la URL), tokens fuera de `localStorage` y CSP sin
   `'unsafe-inline'`.

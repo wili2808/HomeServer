@@ -171,6 +171,11 @@ En `.env.unified`:
 > `TRAKT_TIMEOUT_MS=8000`, `FANART_TIMEOUT_MS=2500`, `RPDB_TIMEOUT_MS=1000` y
 > `META_DEADLINE_MS=6000`. No hace falta definirlos para migrar; sólo cambian el
 > comportamiento si querés ajustarlos.
+>
+> **Fase 2 (eficiencia).** `TRAKT_MAX_CONCURRENCY=4`, `TMDB_MAX_CONCURRENCY=8` y
+> `API_QUEUE_LIMIT=500` acotan cuántos pedidos simultáneos se hacen a cada API.
+> Los valores por defecto alcanzan para 3-4 clientes; subilos sólo si ves colas
+> largas en los logs y el upstream no devuelve 429.
 
 ### 4.3 Crear red y volúmenes (solo la primera vez)
 
