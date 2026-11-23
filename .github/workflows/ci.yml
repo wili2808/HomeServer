@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.build/stremio-unified/**'
+      - 'compose/unified.yml'
+      - '.github/workflows/ci.yml'
+  pull_request:
+    paths:
+      - '.build/stremio-unified/**'
+      - 'compose/unified.yml'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint, tests y auditoría
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .build/stremio-unified
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: .build/stremio-unified/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Auditoría de dependencias de producción
+        run: npm audit --omit=dev --audit-level=critical
+
+  image:
+    name: Build de la imagen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construir imagen de producción
+        run: docker build -t homeserver-stremio-unified:ci .build/stremio-unified
+
+      - name: Tamaño de la imagen
+        run: docker image inspect homeserver-stremio-unified:ci --format '{{.Size}} bytes'

@@ -756,9 +756,23 @@ metadata y streams (AIOStreams + fallbacks) funcionando en PC y TV.
 - Tests nuevos: SWR sirviendo stale y refrescando, ventana stale agotada y
   techo de tamaño por entrada.
 
+### Bloque 7 implementado (límites de recursos + CI)
+
+| Área | Cambio |
+|---|---|
+| `compose/unified.yml` | `mem_limit: 512m`, `mem_reservation: 128m`, `cpus: 1.5`, `pids_limit: 256` y `NODE_OPTIONS=--max-old-space-size=320` |
+| `.github/workflows/ci.yml` | **Nuevo**: `npm ci`, lint, tests, `npm audit --omit=dev --audit-level=critical` y `docker build` en push/PR a `master` |
+| Medición | `docker stats` en reposo: 49,9 MiB y 12 PIDs; pico esperado con caché: 150-250 MB |
+
+### Validación
+
+- `docker compose config --quiet`: OK.
+- YAML del workflow parseado.
+- `npm test`: **93 tests en 16 suites**; `npm run lint`: limpio.
+
 ### Pendiente
 
-- Fase 2: #13 (límites de recursos + CI).
-- Fase 1.4 / Fase 3: config server-side con `configId` cifrado y revocación
+- Fase 2 completada.
+- Fase 3: config server-side con `configId` cifrado y revocación
   (elimina los tokens de la URL), tokens fuera de `localStorage` y CSP sin
-  `'unsafe-inline'`.
+  `'unsafe-inline'`. Es bloqueante sólo si el addon se expone fuera de la LAN.

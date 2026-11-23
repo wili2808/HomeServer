@@ -684,8 +684,12 @@ npm test -- tests/auth.test.js
 
 El script usa `node --experimental-vm-modules` porque el proyecto es ESM.
 
-Estado actual: **82 tests en 15 suites** (config, firma HMAC, manifest, rutas
-HTTP, Trakt, caché, breaker, timeouts y seguridad).
+Estado actual: **93 tests en 16 suites** (config, firma HMAC, manifest, rutas
+HTTP, Trakt, caché, breaker, timeouts, limiter y seguridad).
+
+GitHub Actions corre lo mismo en cada push o PR que toque el addon
+(`.github/workflows/ci.yml`): `npm ci`, lint, tests, auditoría de dependencias
+de producción y build de la imagen.
 
 Lint (ESLint 8, configuración en `.eslintrc.cjs`):
 
@@ -846,6 +850,16 @@ wsl docker ps --format "table {{.Names}}\t{{.Status}}"
 ```
 
 Todos deben estar `Up`. Si alguno está `Restarting`, revisá sus logs.
+
+Límites del addon (Fase 2):
+
+```powershell
+wsl docker inspect stremio-unified --format "mem={{.HostConfig.Memory}} cpus={{.HostConfig.NanoCpus}} pids={{.HostConfig.PidsLimit}}"
+```
+
+Esperado: `mem=536870912` (512 MB), `cpus=1500000000` (1,5), `pids=256`.
+Si el contenedor reinicia en bucle con `OOMKilled` en `docker inspect`,
+subí `mem_limit` y `--max-old-space-size` en `compose/unified.yml`.
 
 ### 8.6 Prueba funcional en Stremio
 

@@ -23,6 +23,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3334
+      # Con mem_limit=512m, V8 debe recolectar antes de chocar con el cgroup.
+      NODE_OPTIONS: --max-old-space-size=320
       # TRUST_PROXY se toma de .env.unified. Poner 1 SÓLO si hay un proxy de
       # confianza delante (Caddy/Cloudflare/Tailscale); con el puerto publicado
       # directamente, TRUST_PROXY=1 permite falsear X-Forwarded-For.
@@ -47,6 +49,15 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    # ─── Límites de recursos (Fase 2) ─────────────────────
+    # Medido en reposo: ~50 MB y 12 PIDs. Con la caché de respuestas puede
+    # llegar a 150-250 MB bajo carga. 512 MB deja margen y evita que una fuga
+    # arrastre a WSL2. `--max-old-space-size` hace que V8 recolecte antes de
+    # chocar con el cgroup (Node no siempre lee el límite del contenedor).
+    mem_limit: 512m
+    mem_reservation: 128m
+    cpus: 1.5
+    pids_limit: 256
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3334/health/live"]
       interval: 30s
