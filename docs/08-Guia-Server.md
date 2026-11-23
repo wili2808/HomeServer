@@ -175,7 +175,10 @@ En `.env.unified`:
 > **Fase 2 (eficiencia).** `TRAKT_MAX_CONCURRENCY=4`, `TMDB_MAX_CONCURRENCY=8` y
 > `API_QUEUE_LIMIT=500` acotan cuántos pedidos simultáneos se hacen a cada API.
 > Los valores por defecto alcanzan para 3-4 clientes; subilos sólo si ves colas
-> largas en los logs y el upstream no devuelve 429.
+> largas en los logs y el upstream no devuelve 429. La caché de respuesta usa
+> `CATALOG_CACHE_TTL=120`/`CATALOG_STALE_TTL=300` y
+> `META_ROUTE_CACHE_TTL=600`/`META_ROUTE_STALE_TTL=1800`; `CACHE_MAX_ENTRY_BYTES`
+> evita que una ficha enorme se guarde en memoria.
 
 ### 4.3 Crear red y volúmenes (solo la primera vez)
 
@@ -803,6 +806,11 @@ curl.exe -s -o NUL -w "skip4000=%{http_code} total=%{time_total}s`n" "http://loc
 
 Esperado: 200 y una latencia parecida a `skip=0`. Antes ese pedido descargaba
 hasta 1.000 ítems de Trakt para mostrar 20; ahora pide una sola página.
+
+Repetí el mismo comando: la segunda respuesta debe ser casi instantánea
+(caché de respuesta) y no generar tráfico nuevo a Trakt/TMDB. `/meta` mantiene
+`Cache-Control: private, no-store` aunque el servidor lo cachee 10 min: la
+cabecera evita que Stremio muestre checkmarks viejos.
 
 **h) Redis (opcional)**
 

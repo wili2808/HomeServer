@@ -107,4 +107,62 @@ describe('cache', () => {
       throw new Error('caído');
     }, { staleTtl: 5 })).rejects.toThrow('caído');
   });
+
+  it('sirve stale al instante y refresca en segundo plano', async () => {
+    clearMemoryCache();
+    const first = await getCached('swr_key', 0.05, async () => ({ v: 'viejo' }), {
+      staleTtl: 5,
+      staleWhileRevalidate: true
+    });
+    expect(first).toEqual({ v: 'viejo' });
+
+    await sleep(80);
+
+    let calls = 0;
+    const refreshed = getCached('swr_key', 0.05, async () => {
+      calls += 1;
+      return { v: 'nuevo' };
+    }, { staleTtl: 5, staleWhileRevalidate: true });
+
+    // La respuesta llega con el dato viejo, sin esperar al refresco.
+    await expect(refreshed).resolves.toEqual({ v: 'viejo' });
+    await sleep(30);
+    expect(calls).toBe(1);
+
+    const next = await getCached('swr_key', 0.05, async () => ({ v: 'otro' }), {
+      staleTtl: 5,
+      staleWhileRevalidate: true
+    });
+    expect(next).toEqual({ v: 'nuevo' });
+  });
+
+  it('no sirve stale si ya se agotó la ventana', async () => {
+    clearMemoryCache();
+    await getCached('swr_exp', 0.02, async () => ({ v: 'viejo' }), {
+      staleTtl: 0.05,
+      staleWhileRevalidate: true
+    });
+
+    await sleep(120);
+
+    const fresh = await getCached('swr_exp', 0.02, async () => ({ v: 'nuevo' }), {
+      staleTtl: 0.05,
+      staleWhileRevalidate: true
+    });
+    expect(fresh).toEqual({ v: 'nuevo' });
+  });
+
+  it('no guarda en memoria entradas que superan el techo de tamaño', async () => {
+    clearMemoryCache();
+    const big = 'x'.repeat(300 * 1024);
+    let calls = 0;
+    const fetcher = async () => {
+      calls += 1;
+      return big;
+    };
+
+    expect(await getCached('big_key', 60, fetcher)).toBe(big);
+    expect(await getCached('big_key', 60, fetcher)).toBe(big);
+    expect(calls).toBe(2);
+  });
 });

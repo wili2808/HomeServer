@@ -4,7 +4,7 @@ import { fetchWatchedShows, fetchWatchedMovies } from '../api/trakt.js';
 import { getFanartLogo } from '../api/fanart.js';
 import { getRpdbPosterUrl, isRpdbPosterAvailable } from '../api/rpdb.js';
 import { getCached } from '../middleware/cache.js';
-import { parseConfig } from '../config.js';
+import { parseConfig, hashToken } from '../config.js';
 import { intEnv } from '../lib/env.js';
 import { withTimeout } from '../lib/timeout.js';
 
@@ -15,6 +15,11 @@ const ART_CACHE_TTL = 7 * 24 * 60 * 60;
 // Presupuesto de /meta: si Trakt/Fanart/RPDB no responden a tiempo, se devuelve
 // la metadata base de TMDB antes que dejar la ficha colgada.
 const META_DEADLINE_MS = intEnv('META_DEADLINE_MS', 6_000, { min: 1_000 });
+// Caché de la respuesta enriquecida (arte + ✔️). La cabecera sigue siendo
+// `no-store` para que Stremio no muestre checkmarks viejos desde su caché
+// local; esto es sólo del lado servidor y se invalida al marcar en Trakt.
+const META_ROUTE_TTL = intEnv('META_ROUTE_CACHE_TTL', 600, { min: 30 });
+const META_ROUTE_STALE_TTL = intEnv('META_ROUTE_STALE_TTL', 1_800, { min: 0 });
 
 async function enrichWithArt(meta, config) {
   const tmdbKey = config.tmdbKey || process.env.TMDB_API_KEY;
@@ -174,27 +179,37 @@ router.get('/:config/meta/:type/:id.json', async (req, res) => {
   const language = config.language || 'es';
   const accessToken = config.access_token;
   const clientId = config.clientId || config.client_id || process.env.TRAKT_CLIENT_ID;
+  // El arte depende de las claves del usuario; los ✔️, del token. El resto de
+  // la config (orden de catálogos, etc.) no cambia esta respuesta.
+  const artFingerprint = hashToken([config.rpdbKey, config.fanartKey, config.tmdbKey].join('|'));
+  const cacheKey = `meta_${hashToken(accessToken || 'anon')}_${artFingerprint}_${type}_${id}_${language}`;
 
   try {
-    const base = type === 'series'
-      ? await getSeriesMeta(id, language, config.tmdbKey)
-      : await getMovieMeta(id, language, config.tmdbKey);
+    const payload = await getCached(cacheKey, META_ROUTE_TTL, async () => {
+      const base = type === 'series'
+        ? await getSeriesMeta(id, language, config.tmdbKey)
+        : await getMovieMeta(id, language, config.tmdbKey);
 
-    if (!base) {
-      return res.json({ meta: null });
-    }
+      if (!base) return { meta: null };
 
-    const metaData = await withTimeout(
-      buildEnrichedMeta(base, config, accessToken, clientId),
-      META_DEADLINE_MS,
-      base
-    );
+      const metaData = await withTimeout(
+        buildEnrichedMeta(base, config, accessToken, clientId),
+        META_DEADLINE_MS,
+        base
+      );
+      return { meta: metaData };
+    }, {
+      negativeTtl: 60,
+      staleTtl: META_ROUTE_STALE_TTL,
+      staleWhileRevalidate: true,
+      isEmpty: value => !value?.meta
+    });
 
     // El resultado depende del usuario (checkmarks) y cambia al marcar o
     // desmarcar en Trakt. `no-store` evita que Stremio (sobre todo la app de
     // PC) siga mostrando el estado viejo desde su caché local.
     res.set('Cache-Control', 'private, no-store');
-    res.json({ meta: metaData });
+    res.json(payload);
   } catch (err) {
     console.error(`[META] Error: ${err.message}`);
     res.json({ meta: null });

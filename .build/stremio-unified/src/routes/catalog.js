@@ -10,13 +10,21 @@ import {
   fetchWatchedMovieIds
 } from '../api/trakt.js';
 import { getMovieByTmdbId, getSeriesByTmdbId, mapLimit } from '../api/tmdb.js';
-import { parseConfig } from '../config.js';
+import { parseConfig, hashToken } from '../config.js';
+import { getCached } from '../middleware/cache.js';
+import { intEnv } from '../lib/env.js';
 
 const router = Router();
 
 const PAGE_SIZE = 20;
 const MAX_SKIP = 5000;
 const TMDB_CONCURRENCY = 6;
+// Caché de respuesta completa: evita re-mapear 20 ítems y re-aplicar los ✔️
+// en cada pedido repetido. El SWR sirve la copia vieja al instante y refresca
+// en segundo plano.
+const CATALOG_CACHE_TTL = intEnv('CATALOG_CACHE_TTL', 120, { min: 10 });
+const CATALOG_STALE_TTL = intEnv('CATALOG_STALE_TTL', 300, { min: 0 });
+const CATALOG_NEGATIVE_TTL = intEnv('CATALOG_NEGATIVE_CACHE_TTL', 30, { min: 0 });
 
 function resolveClientId(config) {
   return config.clientId || config.client_id || process.env.TRAKT_CLIENT_ID;
@@ -120,45 +128,62 @@ router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => 
 
   const traktType = rawId.endsWith('movies') ? 'movie' : 'series';
   const language = config.language || 'es';
+  // La clave no incluye `streamOrder` ni los catálogos elegidos: no afectan
+  // la respuesta de este catálogo. El token sí, porque cambia los ✔️.
+  const cacheKey = [
+    'catalog',
+    hashToken(config.access_token || 'anon'),
+    rawId,
+    skip,
+    language
+  ].join('_');
 
   try {
-    // El historial de Trakt y la resolución TMDB son independientes: se piden
-    // en paralelo para no pagar la suma de ambas latencias.
-    const watchedPromise = config.access_token && clientId
-      ? fetchWatchedIds(config, clientId, traktType).catch(err => {
-          // Un fallo de Trakt no debe romper el catálogo: se muestra sin marcas.
-          console.error(`[CATALOG] watched marks ${rawId}: ${err.message}`);
-          return null;
-        })
-      : Promise.resolve(null);
+    const payload = await getCached(cacheKey, CATALOG_CACHE_TTL, async () => {
+      // El historial de Trakt y la resolución TMDB son independientes: se piden
+      // en paralelo para no pagar la suma de ambas latencias.
+      const watchedPromise = config.access_token && clientId
+        ? fetchWatchedIds(config, clientId, traktType).catch(err => {
+            // Un fallo de Trakt no debe romper el catálogo: se muestra sin marcas.
+            console.error(`[CATALOG] watched marks ${rawId}: ${err.message}`);
+            return null;
+          })
+        : Promise.resolve(null);
 
-    const items = await fetcher(config, { skip, limit: PAGE_SIZE });
-    // Trakt ya devolvió exactamente la ventana pedida: no hay que traer 1.000
-    // ítems para recortar 20 acá.
-    const paginated = Array.isArray(items) ? items : [];
+      const items = await fetcher(config, { skip, limit: PAGE_SIZE });
+      // Trakt ya devolvió exactamente la ventana pedida: no hay que traer 1.000
+      // ítems para recortar 20 acá.
+      const paginated = Array.isArray(items) ? items : [];
 
-    const [metasRaw, watchedIds] = await Promise.all([
-      mapLimit(paginated, TMDB_CONCURRENCY, async item => {
-        const media = item?.movie || item?.show || item;
-        if (!media?.ids?.tmdb) return null;
+      const [metasRaw, watchedIds] = await Promise.all([
+        mapLimit(paginated, TMDB_CONCURRENCY, async item => {
+          const media = item?.movie || item?.show || item;
+          if (!media?.ids?.tmdb) return null;
 
-        try {
-          const tmdbMeta = traktType === 'movie'
-            ? await getMovieByTmdbId(media.ids.tmdb, config.tmdbKey, language)
-            : await getSeriesByTmdbId(media.ids.tmdb, config.tmdbKey, language);
+          try {
+            const tmdbMeta = traktType === 'movie'
+              ? await getMovieByTmdbId(media.ids.tmdb, config.tmdbKey, language)
+              : await getSeriesByTmdbId(media.ids.tmdb, config.tmdbKey, language);
 
-          return toStremioMeta(media, tmdbMeta);
-        } catch {
-          return null;
-        }
-      }),
-      watchedPromise
-    ]);
+            return toStremioMeta(media, tmdbMeta);
+          } catch {
+            return null;
+          }
+        }),
+        watchedPromise
+      ]);
 
-    const metas = metasRaw.filter(Boolean);
+      const metas = metasRaw.filter(Boolean);
+      return { metas: applyWatchedMarks(metas, watchedIds) };
+    }, {
+      negativeTtl: CATALOG_NEGATIVE_TTL,
+      staleTtl: CATALOG_STALE_TTL,
+      staleWhileRevalidate: true,
+      isEmpty: value => Array.isArray(value?.metas) && value.metas.length === 0
+    });
 
     res.set('Cache-Control', 'private, max-age=120, stale-while-revalidate=300');
-    res.json({ metas: applyWatchedMarks(metas, watchedIds) });
+    res.json(payload);
   } catch (err) {
     console.error(`[CATALOG] ${rawId}: ${err.message}`);
     // Degradar, no romper: un Trakt/TMDB caído deja el catálogo vacío, pero

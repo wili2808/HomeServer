@@ -740,10 +740,25 @@ metadata y streams (AIOStreams + fallbacks) funcionando en PC y TV.
 - Test nuevo: `tests/limiter.test.js` (concurrencia máxima, FIFO, cola llena y
   liberación del slot cuando la tarea falla).
 
+### Bloque 6 implementado (caché de respuesta + SWR)
+
+| Área | Cambio |
+|---|---|
+| `src/middleware/cache.js` | `getCached()` acepta `staleWhileRevalidate`: sirve la copia stale al instante y refresca en background con un solo fetch; `CACHE_MAX_ENTRY_BYTES` limita el tamaño por entrada |
+| `src/routes/catalog.js` | La respuesta completa se cachea por token/catálogo/skip/idioma (120 s + 300 s stale + 30 s negativo) |
+| `src/routes/meta.js` | `{ meta }` cacheado 10 min + 30 min stale, con fingerprint de claves de arte; la cabecera sigue `no-store` |
+| `src/api/trakt.js` | `clearWatchedCache()` invalida `catalog_<token>` y `meta_<token>` |
+
+### Validación
+
+- `npm test`: **93 tests en 16 suites**.
+- `npm run lint`: limpio.
+- Tests nuevos: SWR sirviendo stale y refrescando, ventana stale agotada y
+  techo de tamaño por entrada.
+
 ### Pendiente
 
-- Fase 2: #11 (caché por ruta y revalidación real en segundo plano) y #13
-  (límites de recursos + CI).
+- Fase 2: #13 (límites de recursos + CI).
 - Fase 1.4 / Fase 3: config server-side con `configId` cifrado y revocación
   (elimina los tokens de la URL), tokens fuera de `localStorage` y CSP sin
   `'unsafe-inline'`.

@@ -182,6 +182,9 @@ export function clearWatchedCache(accessToken) {
   invalidateCache(`watched_movies_${token}`);
   invalidateCache(`watched_show_ids_${token}`);
   invalidateCache(`watched_movie_ids_${token}`);
+  // Respuestas de ruta que embeben ✔️: catálogo y ficha.
+  invalidateCache(`catalog_${token}`);
+  invalidateCache(`meta_${token}`);
 }
 
 export async function fetchTrendingContent(type, clientId, { skip = 0, limit = 20 } = {}) {
