@@ -16,7 +16,7 @@
 | **Security Gates** | 2/6 Pass (gitleaks, Trivy) | 6/6 Pass | 🟡 |
 | **CI/CD Pipeline** | Completo (GHCR pendiente 1er run) | Completo + Release | 🟡 |
 | **Deploy Status** | Local LAN only | Tailscale/Cloudflare + VPS | 🔴 |
-| **Blockers Activos** | 3 | 0 | 🔴 |
+| **Blockers Activos** | 3 (SEC-01, cert, CI fantasma) | 0 | 🔴 |
 
 ---
 
@@ -30,7 +30,7 @@
 | 2026-12-10 | F02 | ✅ **COMPLETADO** - build reproducible, contenedor healthy, HTTP+HTTPS OK, logs rotados, 93 tests en Node 22, backends por DNS Docker, `.bat` sin Node legacy | Comet en crash-loop por `COMET_DB_PASSWORD` rotado vs volumen viejo | `ALTER USER comet` vía socket local (sin perder datos) | Commit + push; seguir con **F06 (contract tests)** antes de F03 |
 | 2026-12-10 | F06 | ✅ **COMPLETADO** - 62 tests de contrato sin red (Trakt 27, TMDB 16, RPDB 9, Fanart 10) + 4 integración skipped; suite total 155; lint limpio | Ninguno | Mocks nativos de `fetch` (cero dependencias) en vez de nock/msw | Commit + push; seguir con **F05 (CI)** para correr contract tests en cada PR |
 | 2026-12-10 | F05 | ✅ **COMPLETADO** - CI con gitleaks, lint, 155 tests+cobertura, audit, build, Trivy (0 HIGH/CRITICAL), SBOM y push GHCR; Dependabot semanal | Trivy detectó 35 HIGH/CRITICAL en `npm`/`corepack` de la imagen base | Eliminar npm/npx/corepack del runtime (no se usan) → 0 vulns | Push y validar primer run; activar branch protection; pasar a **F03** |
-| 2026-12-11 | | | | | |
+| 2026-12-11 | F05 | Repo hecho **público**. Verificación: todos los push terminan en `startup_failure` con workflow fantasma `BuildFailed`; el `CI` real está `active` pero sin runs | Workflow fantasma `449176581` (`state=deleted`) + posible bloqueo de billing/Actions | Push de prueba para forzar `CI`; si sigue, revisar billing y contactar soporte | Confirmar run real de `CI` y publicación GHCR |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
 | 2026-12-14 | | | | | |
@@ -100,9 +100,10 @@
 |---|---------|------------------|-------|-------|------------------|----------|
 | 1 | ~~Secretos en historial Git~~ | F01, F05 | — | 2026-11-19 | `git filter-repo` + rotar secretos | ☑ (2026-12-10) |
 | 2 | ~~`package-lock.json` no versionado~~ | F01, F05 | — | 2026-11-19 | `npm ci` + commit lockfile | ☑ (ya estaba en Git) |
-| 3 | CI/CD incompleto (falta Trivy, SBOM, Sign, Release) | F05 | — | 2026-11-19 | Completar `.github/workflows/ci.yml` | ☐ |
+| 3 | ~~CI/CD incompleto (falta Trivy, SBOM, Sign, Release)~~ | F05 | — | 2026-11-19 | Completar `.github/workflows/ci.yml` | ☑ (2026-12-10) |
 | 4 | Config en URL (SEC-01) | F03 | — | 2026-11-19 | Implementar configId + AES-GCM | ☐ |
 | 5 | Cert `local-ip.co` vence 2026-12-22 | F07 | — | 2026-11-19 | Renovar o migrar a Tailscale | ☐ |
+| 6 | CI no arranca: workflow fantasma `BuildFailed` (id `449176581`, `state=deleted`) dispara `startup_failure` en cada push; el workflow `CI` real (`449203805`) aún no tiene runs | F05 | — | 2026-12-11 | Hacer un push nuevo para confirmar si corre `CI`; si persiste: revisar billing de Actions y/o abrir ticket a GitHub Support para purgar el registro fantasma | ☐ |
 
 ---
 
