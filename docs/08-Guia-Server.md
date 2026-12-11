@@ -722,6 +722,13 @@ GitHub Actions corre en cada push/PR (`.github/workflows/ci.yml`):
 > La imagen final elimina `npm`, `npx` y `corepack` (no se usan en runtime):
 > eso bajó el escaneo de **35 HIGH/CRITICAL a 0**.
 
+> **Si un run falla en segundos sin ejecutar ningún step** con el mensaje
+> `The job was not started because your account is locked due to a billing
+> issue`, el problema no es el workflow: la cuenta de GitHub está bloqueada
+> por facturación. Se destraba en <https://github.com/settings/billing>
+> (método de pago, facturas pendientes, límite de gasto); luego se relanza
+> el run con **Re-run all jobs** o con un push nuevo.
+
 Lint (ESLint 8, configuración en `.eslintrc.cjs`):
 
 ```powershell
