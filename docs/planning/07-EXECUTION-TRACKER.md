@@ -140,7 +140,7 @@
 
 | Hito | Target Date | Criterio | Estado |
 |------|-------------|----------|--------|
-| **M1: Repo GitHub-Safe** | 2026-12-12 | F01 Done (secrets rotados, historia limpia, lockfile, gitleaks 0) | ⬜ |
+| **M1: Repo GitHub-Safe** | 2026-12-12 | F01 Done (secrets rotados, historia limpia, lockfile, gitleaks 0) | ✅ (2026-12-10) |
 | **M2: Addon Dockerizado + Hardened** | 2026-12-15 | F02+F04 Done (build, scan, security tests pass) | ⬜ |
 | **M3: Config Server-Side** | 2026-12-20 | F03 Done (configId, encrypt, legacy, revoke, tests) | ⬜ |
 | **M4: CI/CD Completo** | 2026-12-22 | F05+F06 Done (pipeline verde, contract tests, sbom, sign) | ⬜ |
