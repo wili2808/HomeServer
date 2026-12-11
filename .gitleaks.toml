@@ -1,0 +1,130 @@
+[allowlist]
+description = "Claves de ejemplo en archivos .example y documentación"
+files = ['**/*.example', '**/*.template', '**/*.md', '**/CHANGELOG*', 'node_modules/**', '.git/**']
+regexes = ['EXAMPLE', 'CHANGE_ME', 'TU_', 'YOUR_', 'REPLACE_ME', 'changeme', 'changemechangeme', 'AKIABBABARIABB2OUCQQ', 'Kh9NV', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9']
+
+[[rules]]
+id = "trakt-client-secret"
+description = "Trakt Client Secret"
+regex = '''(?i)trakt[_-]?client[_-]?secret\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "trakt"]
+
+[[rules]]
+id = "trakt-client-id"
+description = "Trakt Client ID"
+regex = '''(?i)trakt[_-]?client[_-]?id\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "trakt"]
+
+[[rules]]
+id = "tmdb-api-key"
+description = "TMDB API Key"
+regex = '''(?i)tmdb[_-]?api[_-]?key\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "tmdb"]
+
+[[rules]]
+id = "fanart-api-key"
+description = "Fanart.tv API Key"
+regex = '''(?i)fanart[_-]?api[_-]?key\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "fanart"]
+
+[[rules]]
+id = "rpdb-api-key"
+description = "RPDB API Key"
+regex = '''(?i)rpdb[_-]?api[_-]?key\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "rpdb"]
+
+[[rules]]
+id = "real-debrid-api-key"
+description = "Real-Debrid API Key"
+regex = '''(?i)real[_-]?debrid[_-]?api[_-]?key\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "real-debrid"]
+
+[[rules]]
+id = "mediafusion-secret"
+description = "MediaFusion Secret Key"
+regex = '''(?i)mediafusion[_-]?secret[_-]?key\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "mediafusion"]
+
+[[rules]]
+id = "mediafusion-api-password"
+description = "MediaFusion API Password"
+regex = '''(?i)mediafusion[_-]?api[_-]?password\s*[:=]\s*["']?[a-z0-9]{16,}["']?'''
+tags = ["secret", "mediafusion"]
+
+[[rules]]
+id = "aiostreams-secret"
+description = "AIOStreams Secret Key"
+regex = '''(?i)aiostreams[_-]?secret[_-]?key\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "aiostreams"]
+
+[[rules]]
+id = "comet-db-password"
+description = "Comet DB Password"
+regex = '''(?i)comet[_-]?db[_-]?password\s*[:=]\s*["']?[a-z0-9]{16,}["']?'''
+tags = ["secret", "comet"]
+
+[[rules]]
+id = "postgres-password"
+description = "PostgreSQL Password"
+regex = '''(?i)postgres[_-]?password\s*[:=]\s*["']?[a-z0-9]{16,}["']?'''
+tags = ["secret", "postgres"]
+
+[[rules]]
+id = "action-secret"
+description = "Addon Action Secret (HMAC)"
+regex = '''(?i)action[_-]?secret\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "addon"]
+
+[[rules]]
+id = "configure-token"
+description = "Addon Configure Token"
+regex = '''(?i)configure[_-]?token\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "addon"]
+
+[[rules]]
+id = "config-encryption-key"
+description = "Config Encryption Key (AES-256-GCM)"
+regex = '''(?i)config[_-]?encryption[_-]?key\s*[:=]\s*["']?[a-f0-9]{64}["']?'''
+tags = ["secret", "addon"]
+
+[[rules]]
+id = "generic-api-key-32"
+description = "Generic API Key (32+ chars)"
+regex = '''(?i)api[_-]?key\s*[:=]\s*["']?[a-z0-9]{32,}["']?'''
+tags = ["secret", "generic"]
+
+[[rules]]
+id = "generic-secret-32"
+description = "Generic Secret (32+ hex chars)"
+regex = '''(?i)secret\s*[:=]\s*["']?[a-f0-9]{32,}["']?'''
+tags = ["secret", "generic"]
+
+[[rules]]
+id = "jwt-token"
+description = "JWT Token"
+regex = '''eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}'''
+tags = ["secret", "jwt"]
+
+[[rules]]
+id = "private-key"
+description = "Private Key"
+regex = '''-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----'''
+tags = ["secret", "private-key"]
+
+[[rules]]
+id = "aws-access-key"
+description = "AWS Access Key"
+regex = '''AKIA[0-9A-Z]{16}'''
+tags = ["secret", "aws"]
+
+[[rules]]
+id = "github-token"
+description = "GitHub Token"
+regex = '''gh[ps]_[a-zA-Z0-9]{36,}'''
+tags = ["secret", "github"]
+
+[[rules]]
+id = "slack-webhook"
+description = "Slack Webhook URL"
+regex = '''https://hooks\.slack\.com/services/[A-Z0-9]{9}/[A-Z0-9]{9}/[a-zA-Z0-9]{24}'''
+tags = ["secret", "slack"]

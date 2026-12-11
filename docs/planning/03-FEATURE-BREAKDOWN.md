@@ -1,0 +1,727 @@
+# 03 — Feature Breakdown (Desglose de Tareas Ejecutables)
+
+> **Formato:** Cada feature es una **rama `feature/<slug>`** con PR a `develop`.
+> Incluye: checklist, criterios de aceptación, tests requeridos, archivos afectados, dependencias.
+> Ordenadas por dependencias (topológicas).
+
+---
+
+## 📦 Índice de Features
+
+| ID | Feature | Rama | Fase | Dependencias | Estimación |
+|----|---------|------|------|--------------|------------|
+| **F01** | `security-github-cleanup` | `feature/security-github-cleanup` | A | — | 5-6 h |
+| **F02** | `dockerize-unified-addon` | `feature/dockerize-unified-addon` | A | F01 | 4-6 h |
+| **F03** | `config-server-side` | `feature/config-server-side` | A | F02 | 12-16 h |
+| **F04** | `security-hardening` | `feature/security-hardening` | A | F02 | 8-10 h |
+| **F05** | `ci-cd-pipeline` | `feature/ci-cd-pipeline` | A | F01, F02 | 6-8 h |
+| **F06** | `contract-tests` | `feature/contract-tests` | A | F02 | 4-6 h |
+| **F07** | `tailscale-deploy` | `feature/tailscale-deploy` | B | F02, F04 | 4-6 h |
+| **F08** | `cloudflare-tunnel` | `feature/cloudflare-tunnel` | B | F02, F04 | 6-8 h |
+| **F09** | `automated-backups` | `feature/automated-backups` | B | F02 | 4-6 h |
+| **F10** | `external-monitoring` | `feature/external-monitoring` | B | F02 | 3-4 h |
+| **F11** | `config-panel-auth` | `feature/config-panel-auth` | C | F03, F04 | 16-20 h |
+| **F12** | `multi-device-config` | `feature/multi-device-config` | C | F03, F11 | 12-16 h |
+| **F13** | `observability-metrics` | `feature/observability-metrics` | C | F02 | 8-12 h |
+| **F14** | `observability-tracing` | `feature/observability-tracing` | C | F13 | 6-8 h |
+| **F15** | `advanced-ci-cd` | `feature/advanced-ci-cd` | C | F05 | 8-10 h |
+| **F16** | `load-testing` | `feature/load-testing` | C | F13 | 6-8 h |
+| **F17** | `runbooks-docs` | `feature/runbooks-docs` | C | F07/F08 | 4-6 h |
+
+---
+
+## 🔴 FASE A — SANEAR (Bloqueante para Producción)
+
+---
+
+### **F01: security-github-cleanup** 🔴 CRÍTICO
+**Rama:** `feature/security-github-cleanup`  
+**Documento:** `docs/planning/01-LIMPIEZA-SEGURIDAD-GITHUB.md` (ejecución completa)
+
+#### Checklist
+- [ ] Rotar 12 secretos en proveedores (Trakt, TMDB, Fanart, RPDB, Real-Debrid, AIOStreams, MediaFusion x2, Comet DB, Postgres Unified, ACTION_SECRET, CONFIGURE_TOKEN, CONFIG_ENCRYPTION_KEY)
+- [ ] `git filter-repo --path .env.unified --invert-paths --force`
+- [ ] `git filter-repo --path CuentaPass.md --invert-paths --force`
+- [ ] `git filter-repo --path addonsConfigs.md --invert-paths --force`
+- [ ] Force push coordinado: `git push --force-with-lease origin master develop`
+- [ ] Actualizar `.gitignore` (raíz) y `.dockerignore` (`.build/stremio-unified/`)
+- [ ] Versionar `package-lock.json` en `.build/stremio-unified/`
+- [ ] Actualizar `.env.example` y `.env.unified.example` con nuevas variables
+- [ ] Crear `.gitleaks.toml` y verificar `gitleaks detect --source . --config .gitleaks.toml` → 0 findings
+- [ ] Actualizar `docs/05-Seguridad.md` con hallazgos reales post-auditoría
+
+#### Criterios de Aceptación
+- `gitleaks` 0 findings en HEAD e historial
+- `git log -p --all -S 'api_key'` sin valores reales
+- `git status` no muestra archivos sensibles
+- `package-lock.json` en Git
+- CI puede correr `gitleaks` sin falsos positivos
+
+#### Tests Requeridos
+- Ninguno (tarea operativa), pero validar que servicios arrancan con nuevos secrets
+
+#### Archivos Afectados
+- `.gitignore`, `.build/stremio-unified/.dockerignore`
+- `.env.example`, `.env.unified.example`
+- `.gitleaks.toml` (nuevo)
+- `docs/05-Seguridad.md`
+- `.build/stremio-unified/package-lock.json` (nuevo en Git)
+
+---
+
+### **F02: dockerize-unified-addon** 🔴 CRÍTICO
+**Rama:** `feature/dockerize-unified-addon`  
+**Base:** `compose/unified.yml` YA EXISTE (ver auditoría Bloque 7), Dockerfile en `.build/stremio-unified/Dockerfile`
+
+#### Checklist
+- [ ] Verificar `Dockerfile` usa `node:22-alpine` (no 18 EOL), non-root user, multi-stage
+- [ ] Verificar `compose/unified.yml` tiene: healthcheck, logging rotado, mem_limit 512m, cpus 1.5, pids_limit 256, security_opt, read_only, tmpfs
+- [ ] Verificar `env_file: ../.env.unified` y variables de backends internos (AIOSTREAMS_URL, COMET_URL, MEDIAFUSION_URL)
+- [ ] Verificar puertos: `3334:3334` (HTTP) + `3443:3443` (HTTPS)
+- [ ] Verificar volúmenes certs RO: `../data/unified/certs:/certs:ro`
+- [ ] Probar build local: `docker compose -f compose/docker-compose.yml build stremio-unified`
+- [ ] Probar up: `docker compose -f compose/docker-compose.yml up -d stremio-unified`
+- [ ] Validar healthcheck: `curl http://localhost:3334/health/live` → 200
+- [ ] Validar HTTPS local: `curl -k https://localhost:3443/health/live` → 200
+- [ ] Validar logs JSON rotados: `docker logs stremio-unified --tail 10` formato JSON
+- [ ] Actualizar `start-homeserver.bat` para NO lanzar proceso Node (solo `docker compose up -d`)
+- [ ] Verificar que addon en Docker resuelve backends por nombre de servicio (red `homeserver`)
+
+#### Criterios de Aceptación
+- `docker compose build stremio-unified` exitoso
+- `docker compose up -d stremio-unified` → contenedor healthy en < 60s
+- `/health/live` y `/health/ready` responden 200
+- Logs en JSON con `max-size: 10m`, `max-file: 3`
+- No hay proceso Node corriendo en Windows host
+- Addon accesible en `http://192.168.100.13:3334` y `https://192-168-100-13.my.local-ip.co:3443`
+
+#### Tests Requeridos
+- `npm test` en contenedor (93 tests passing)
+- Smoke test: `GET /manifest.json`, `GET /configure`, `GET /health/live`
+
+#### Archivos Afectados
+- `.build/stremio-unified/Dockerfile` (verificar/actualizar)
+- `compose/unified.yml` (verificar)
+- `start-homeserver.bat` (modificar: quitar `node src/index.js`)
+
+---
+
+### **F03: config-server-side** 🔴 CRÍTICO (Elimina SEC-01)
+**Rama:** `feature/config-server-side`  
+**Objetivo:** Config via `configId` aleatorio (128 bits) en URL, config cifrada AES-256-GCM en PostgreSQL/Redis. Elimina secretos de la URL.
+
+#### Checklist
+- [ ] **Esquema BD:** Tabla `user_configs` (config_id PK, encrypted_config BYTEA, iv BYTEA, auth_tag BYTEA, created_at, expires_at, user_id FK, device_id, revoked BOOLEAN)
+- [ ] **Crypto lib:** `src/lib/crypto.js` → `encryptConfig(plaintext, key)`, `decryptConfig(ciphertext, key, iv, authTag)` usando `crypto.aes-256-gcm`
+- [ ] **Key derivation:** `CONFIG_ENCRYPTION_KEY` (64 hex) → `crypto.scrypt` o HKDF para key de 32 bytes
+- [ ] **Config API:** `src/routes/config-server.js`
+  - `POST /api/config` → crea config, devuelve `configId`
+  - `GET /api/config/:configId` → descifra y devuelve (solo si no revocado, no expirado)
+  - `PATCH /api/config/:configId` → actualiza (requiere `CONFIGURE_TOKEN`)
+  - `DELETE /api/config/:configId` → revoca (soft delete)
+- [ ] **Migración rutas:** Cambiar `/ :config/...` → `/c/:configId/...` en `manifest.js`, `catalog.js`, `meta.js`, `stream.js`, `trakt-sync.js`
+- [ ] **Legacy support:** Mantener `/ :config/...` 30 días con header `Deprecation: true` y log warning
+- [ ] **Manifest ID estable:** `com.homeserver.stremio` (sin config en ID)
+- [ ] **Configuración en `/configure`:** Generar `configId` al guardar, mostrar URL `stremio://{PUBLIC_URL}/c/{configId}/manifest.json`
+- [ ] **Invalidación caché:** `clearConfigCache(configId)` invalida Redis keys `config:{configId}:*`
+- [ ] **Migración datos:** Script para migrar configs existentes (Base64 URL → BD cifrada)
+
+#### Criterios de Aceptación
+- `POST /api/config` con config válida → 201 + `{"configId": "abc123..."}`
+- `GET /c/{configId}/manifest.json` → 200, manifest válido, `id: "com.homeserver.stremio"`
+- Config descifrada coincide con original (test round-trip)
+- Config revocada → 404 en `/c/{configId}/...`
+- Config expirada (TTL) → 404 automático
+- Legacy `/:config/...` funciona 30 días con warning
+- **Ningún secreto en URL** (verificar: `configId` es 32+ chars aleatorios, sin `=`, `/`, `+`)
+
+#### Tests Requeridos (Nuevos en `tests/config-server.test.js`)
+- [ ] Round-trip encrypt/decrypt con AES-256-GCM
+- [ ] `configId` generation: entropía, unicidad, formato URL-safe
+- [ ] CRUD config API (create, read, update, revoke)
+- [ ] TTL expiración automática (mock time)
+- [ ] Legacy route deprecation header
+- [ ] Migración script: config Base64 → BD cifrada
+- [ ] Integración: `/c/{configId}/manifest.json` + `/c/{configId}/stream/...` + `/c/{configId}/meta/...`
+
+#### Archivos Afectados
+- `src/db/postgres.js` (nueva tabla, migración)
+- `src/lib/crypto.js` (nuevo)
+- `src/routes/config-server.js` (nuevo)
+- `src/routes/manifest.js` (rutas `/c/:configId`)
+- `src/routes/catalog.js`, `meta.js`, `stream.js`, `trakt-sync.js` (rutas)
+- `src/middleware/cache.js` (invalidación por configId)
+- `public/index.html` (generar URL con configId)
+- `tests/config-server.test.js` (nuevo)
+
+---
+
+### **F04: security-hardening** 🔴 CRÍTICO
+**Rama:** `feature/security-hardening`  
+**Base:** Código ya implementado en auditoría (Bloques 3, 7), falta deploy y validación
+
+#### Checklist
+- [ ] **HMAC Actions:** Verificar `src/lib/actions.js` implementa `signActionUrl(configId, action, params)` y `verifyActionSignature(req)` con `ACTION_SECRET`, expiración 10 min
+- [ ] **Proteger `/configure`:** Middleware `requireConfigureAccess` en `src/app.js` valida `CONFIGURE_TOKEN` via header `X-Configure-Token` o cookie HttpOnly `configure_token`
+- [ ] **Cerrar `/auth/trakt/refresh`:** Requerir firma HMAC o eliminar endpoint público
+- [ ] **SSRF Mitigation:** En `src/routes/stream.js` ignorar `cometUrl`/`mediafusionUrl`/`AIOSTREAMS_URL` de config usuario; usar SOLO `process.env.COMET_URL` etc. (variables servidor)
+- [ ] **Helmet + CSP:** Verificar `src/app.js` tiene `helmet({ contentSecurityPolicy: { directives: {...} } })` sin `upgrade-insecure-requests` (LAN HTTP)
+- [ ] **Rate Limit:** `express-rate-limit` en `/configure`, `/auth/*`, `/api/*` (120 req/min), body limit 256kb
+- [ ] **Cookie Security:** `configure_token` cookie: `HttpOnly`, `Secure` (solo HTTPS), `SameSite: 'lax'`, `maxAge: 12h`
+- [ ] **Error Handling:** No exponer stack traces ni mensajes internos en producción (`NODE_ENV=production`)
+- [ ] **Trust Proxy:** `app.set('trust proxy', 1)` SOLO si `TRUST_PROXY=1` (detrás de Caddy/Cloudflare/Tailscale)
+
+#### Criterios de Aceptación
+- `GET /c/{id}/trakt-action?action=watched&imdbId=tt123&sig=...&exp=...` → 200 si firma válida y no expirada
+- Manipulación de `sig` o `exp` → 403
+- Expiración > 10 min → 403
+- `/configure` sin token → 401
+- `/auth/trakt/refresh` sin firma → 403/404
+- Request a `http://169.254.169.254` via config → bloqueado (usa env vars servidor)
+- Headers CSP presentes en `/configure`
+- Rate limit activa tras 120 req/min
+
+#### Tests Requeridos (Validar `tests/actions.test.js`, `tests/app.test.js`, `tests/security.test.js` existentes)
+- [ ] HMAC sign/verify round-trip
+- [ ] Expiración y replay protection
+- [ ] `/configure` auth: header, cookie, missing → 401
+- [ ] SSRF: config con URL interna → ignorada, usa env var
+- [ ] CSP headers en respuesta
+- [ ] Rate limit headers (`X-RateLimit-Limit`, `Retry-After`)
+
+#### Archivos Afectados
+- `src/lib/actions.js` (verificar)
+- `src/app.js` (middleware auth, rate limit, helmet, trust proxy)
+- `src/routes/stream.js` (SSRF fix)
+- `src/auth/trakt.js` (cerrar `/refresh` o firmar)
+- `tests/actions.test.js`, `tests/app.test.js`, `tests/security.test.js` (validar/extender)
+
+---
+
+### **F05: ci-cd-pipeline** 🟡 ALTO
+**Rama:** `feature/ci-cd-pipeline`  
+**Base:** `.github/workflows/ci.yml` YA CREADO en auditoría (Bloque 7), validar y completar
+
+#### Checklist
+- [ ] **Workflow `.github/workflows/ci.yml`:**
+  - `on: [push, pull_request]` branches: `[master, develop]`
+  - Jobs: `lint` → `test` → `audit` → `build` → `scan` → `push` (solo master/tags)
+  - `lint`: `npm run lint` (ESLint 9 flat config)
+  - `test`: `npm ci && npm test` (93 tests, coverage threshold 80%)
+  - `audit`: `npm audit --omit=dev --audit-level=critical` (fail en critical)
+  - `build`: `docker build --pull -t ghcr.io/${{ github.repository }}/homeserver-unified:${{ github.sha }} .`
+  - `scan`: Trivy scan imagen (fail en HIGH/CRITICAL)
+  - `push`: Login GHCR + push tags `sha`, `latest` (master), `develop` (develop)
+  - `sbom`: `syft` generate SBOM → upload artifact
+  - `cosign`: Firmar imagen (opcional, fase C)
+- [ ] **Dependabot:** `.github/dependabot.yml` para npm + Docker + GitHub Actions
+- [ ] **Renovate:** `renovate.json` (opcional, más potente)
+- [ ] **Branch Protection:** Requerir CI pass + 1 review en `develop` y `master`
+- [ ] **Secrets GHCR:** `GHCR_TOKEN` en repo settings (PAT con `write:packages`)
+
+#### Criterios de Aceptación
+- PR a `develop` → CI verde (lint, test, audit, build, scan)
+- Merge a `master` → imagen en `ghcr.io/<usuario>/homeserver-unified:latest` + tag SHA
+- Trivy 0 HIGH/CRITICAL vulns en imagen
+- `npm audit` 0 critical
+- Coverage ≥ 80% (lines, functions, branches)
+- Dependabot PRs semanales para deps
+
+#### Tests Requeridos
+- Pipeline completo en PR de prueba
+- Verificar imagen en GHCR pullable y corrable
+
+#### Archivos Afectados
+- `.github/workflows/ci.yml` (verificar/completar)
+- `.github/dependabot.yml` (nuevo)
+- `renovate.json` (opcional, nuevo)
+- `.build/stremio-unified/.dockerignore` (verificar para build limpio)
+
+---
+
+### **F06: contract-tests** 🟡 ALTO
+**Rama:** `feature/contract-tests`  
+**Objetivo:** Tests de contrato contra APIs externas (Trakt, TMDB, RPDB, Fanart) con nock/msw + tests de integración reales opcionales
+
+#### Checklist
+- [ ] **Trakt Contract Tests:** `tests/contract/trakt.test.js`
+  - Mock `POST /oauth/token`, `GET /sync/watched/shows`, `GET /users/me`
+  - Validar paginación, rate limit 429 handling, token refresh
+  - Test Device Code Flow: `POST /oauth/device/code`, `GET /oauth/device/token`
+- [ ] **TMDB Contract Tests:** `tests/contract/tmdb.test.js`
+  - Mock `GET /find/{imdb_id}`, `GET /tv/{id}`, `GET /tv/{id}/season/{n}`
+  - Validar `append_to_response=external_ids`, idioma `es-ES`, fallback `en-US`
+- [ ] **RPDB Contract Tests:** `tests/contract/rpdb.test.js`
+  - Mock `GET /movie/{imdb_id}.jpg`, `GET /series/{imdb_id}.jpg`
+  - Validar 404 → fallback TMDB
+- [ ] **Fanart Contract Tests:** `tests/contract/fanart.test.js`
+  - Mock `GET /movies/{tmdb_id}`, `GET /tv/{tmdb_id}`
+  - Validar selección background/logo, timeout 2.5s
+- [ ] **Integración Real (Opcional, manual):** Script `tests/integration/live-api.test.js` con `@integration` tag, requiere secrets reales, corre solo local/CI con secrets
+
+#### Criterios de Aceptación
+- Todos los contract tests pasan en CI (mock, sin red)
+- Cobertura de paths de error: 401, 404, 429, 500, timeout, network error
+- Latencia simulada: tests validan timeouts configurados
+- Integración real documentada en `docs/08-Guia-Server.md` (cómo correr manual)
+
+#### Tests Requeridos (Nuevos)
+- `tests/contract/trakt.test.js` (≥ 15 tests)
+- `tests/contract/tmdb.test.js` (≥ 10 tests)
+- `tests/contract/rpdb.test.js` (≥ 5 tests)
+- `tests/contract/fanart.test.js` (≥ 5 tests)
+- `tests/integration/live-api.test.js` (manual, documentado)
+
+#### Archivos Afectados
+- `tests/contract/` (nuevo directorio)
+- `tests/integration/` (nuevo directorio)
+- `package.json` (scripts `test:contract`, `test:integration`)
+- `jest.config.js` (projects o testMatch para separar)
+
+---
+
+## 🟡 FASE B — PUBLICAR PRIVADO
+
+---
+
+### **F07: tailscale-deploy** 🟡 ALTO
+**Rama:** `feature/tailscale-deploy`  
+**Objetivo:** Deploy addon via Tailscale Serve (HTTPS válido, 0 €, privado)
+
+#### Checklist
+- [ ] Instalar Tailscale en host (Windows/WSL2 o VPS): `tailscale up`
+- [ ] En admin.tailscale.com → habilitar **"HTTPS Certificates"** (DNS)
+- [ ] Verificar certificado: `tailscale cert <host>.<tailnet>.ts.net` → válido
+- [ ] Publicar addon: `tailscale serve --bg --https=443 http://127.0.0.1:3334`
+- [ ] Verificar acceso: `curl https://<host>.<tailnet>.ts.net/health/live` → 200
+- [ ] Configurar addon: `PUBLIC_URL=https://<host>.<tailnet>.ts.net`, `TRUST_PROXY=1`
+- [ ] Reiniciar addon: `docker compose restart stremio-unified`
+- [ ] Probar en TV/PC con Tailscale app: abrir `/configure`, generar manifest, instalar `stremio://`
+- [ ] Documentar en `docs/08-Guia-Server.md`: sección "Despliegue Tailscale"
+
+#### Criterios de Aceptación
+- `https://<host>.<tailnet>.ts.net/configure` carga en TV/PC (con Tailscale app)
+- `stremio://<host>.<tailnet>.ts.net/c/{configId}/manifest.json` instala en Stremio TV
+- Certificado válido (Let's Encrypt via Tailscale), sin warnings TLS
+- Acceso solo para dispositivos en tailnet (ACLs por defecto)
+
+#### Tests Requeridos
+- Smoke test manual: TV + PC instalando addon
+- Verificar logs: `docker logs stremio-unified` sin errores TLS
+
+#### Archivos Afectados
+- `docs/08-Guia-Server.md` (nueva sección)
+- `.env.unified` (actualizar `PUBLIC_URL`, `TRUST_PROXY`)
+
+---
+
+### **F08: cloudflare-tunnel** 🟡 ALTO (Alternativa a F07)
+**Rama:** `feature/cloudflare-tunnel`  
+**Objetivo:** Deploy via Cloudflare Tunnel + dominio propio
+
+#### Checklist
+- [ ] Dominio en Cloudflare (DNS proxied)
+- [ ] Crear túnel en Zero Trust Dashboard → copiar token
+- [ ] Servicio `cloudflared` en `compose/infrastructure.yml` (descomentar + configurar)
+- [ ] Ingress config: `stremio.tudominio.com` → `http://unified:3334`
+- [ ] DNS: CNAME `stremio` → `<tunnel-id>.cfargotunnel.com` (proxied)
+- [ ] Cloudflare Access: Política **solo** para `stremio.tudominio.com/configure*` (Allow tu email)
+- [ ] Rutas addon (`/c/*`, `/manifest.json`, `/stream/*`, `/meta/*`, `/catalog/*`) → **Bypass** Access
+- [ ] Configurar addon: `PUBLIC_URL=https://stremio.tudominio.com`, `TRUST_PROXY=1`
+- [ ] WAF/Rate Limit: Regla managed challenge para `/configure`, rate limit 10r/s global
+- [ ] Probar: `curl https://stremio.tudominio.com/health/live` → 200
+- [ ] Probar en TV/PC sin Tailscale: instalar via `stremio://`
+
+#### Criterios de Aceptación
+- Addon accesible en `https://stremio.tudominio.com` sin Tailscale
+- `/configure` protegido por Cloudflare Access (login email)
+- Rutas addon públicas (Stremio puede acceder sin auth)
+- TLS válido (Cloudflare managed), HSTS header presente
+- WAF bloquea bots conocidos en `/configure`
+
+#### Tests Requeridos
+- Smoke test: TV/PC sin Tailscale instala addon
+- Verificar Access: `/configure` pide login, `/manifest.json` no
+- Verificar headers: `Strict-Transport-Security`, `X-Content-Type-Options`
+
+#### Archivos Afectados
+- `compose/infrastructure.yml` (cloudflared service)
+- `cloudflare/ingress.yml` (nuevo, config túnel)
+- `docs/08-Guia-Server.md` (sección Cloudflare Tunnel)
+
+---
+
+### **F09: automated-backups** 🟡 ALTO
+**Rama:** `feature/automated-backups`  
+**Base:** `scripts/backup.ps1`, `scripts/restore.ps1` existentes (auditoría Sesión 9), completar y automatizar
+
+#### Checklist
+- [ ] **Backup Script (`scripts/backup.ps1`):**
+  - Dump PostgreSQL: `pg_dump` para `comet`, `mediafusion`, `unified` (si existe)
+  - Dump Redis: `redis-cli --rdb` o `BGSAVE` + copy
+  - Backup `.env`, `.env.unified`, `compose/.env` (cifrados con age/gpg)
+  - Backup `data/unified/certs/` (cifrado)
+  - Output: `backups/backup-<timestamp>.tar.gz.age`
+  - Retención: mantener últimos 30 días, 12 semanales, 12 mensuales
+- [ ] **Restore Script (`scripts/restore.ps1`):**
+  - Desencriptar → extraer → restaurar PG (`psql`), Redis (`redis-cli --pipe`), archivos
+  - Validar integridad: checksum SHA256
+  - Dry-run mode: `--dry-run` lista qué se restauraría
+- [ ] **Cifrado:** `age` (moderno, simple) con clave en `BACKUP_ENCRYPTION_KEY` (env var, no en repo)
+- [ ] **Destino:** Local + remoto (Backblaze B2 / S3 / Rclone) via `restic` o `rclone`
+- [ ] **Automatización:** Task Scheduler (Windows) o systemd timer (Linux/VPS) → daily 03:00
+- [ ] **Verificación:** Script `scripts/verify-backup.ps1` → test restore mensual automático
+- [ ] **Alertas:** Fallo backup → Telegram/Email via webhook
+
+#### Criterios de Aceptación
+- `scripts/backup.ps1` ejecuta sin errores → genera `.tar.gz.age` válido
+- `scripts/restore.ps1` restaura en entorno limpio → servicios arrancan
+- `scripts/verify-backup.ps1` pasa (restore test mensual)
+- Backup remoto verificable en B2/S3
+- Alerta dispara en fallo (test: romper script intencionalmente)
+
+#### Tests Requeridos
+- Integration test: backup → restore → verify services up (en staging/VPS)
+- Test cifrado: archivo `.age` no legible sin clave
+
+#### Archivos Afectados
+- `scripts/backup.ps1` (completar)
+- `scripts/restore.ps1` (completar)
+- `scripts/verify-backup.ps1` (nuevo)
+- `scripts/backup-restore-test.ps1` (nuevo, para CI/staging)
+- `.env.example` (añadir `BACKUP_ENCRYPTION_KEY`, `B2_BUCKET`, `B2_KEY_ID`, `B2_APP_KEY`)
+- `docs/04-Backups.md` (actualizar con procedimiento real)
+
+---
+
+### **F10: external-monitoring** 🟡 ALTO
+**Rama:** `feature/external-monitoring`  
+**Objetivo:** Monitoreo externo (fuera del host) + alertas
+
+#### Checklist
+- [ ] **Uptime Kuma Externo:** Healthchecks.io (gratis 20 checks) o UptimeRobot / Better Uptime
+- [ ] Checks HTTP cada 60s:
+  - `https://<host>.<tailnet>.ts.net/health/ready` (o dominio Cloudflare)
+  - `https://<host>.<tailnet>.ts.net/health/live`
+  - `https://<host>.<tailnet>.ts.net/c/{configId}/manifest.json` (con config de prueba)
+- [ ] **Alertas:** Telegram bot + webhook Healthchecks.io → notificación < 2 min
+- [ ] **Heartbeat:** `stremio-unified` envía heartbeat a Healthchecks.io cada 5 min (job interno)
+- [ ] **Dashboard:** Uptime Kuma interno (ya existe) + externo sincronizado
+- [ ] **SLO/SLI:** Definir availability target (99.9%), latency p99 < 2s
+- [ ] **Runbook:** `docs/runbooks/addon-down.md`, `docs/runbooks/high-latency.md`
+
+#### Criterios de Aceptación
+- Caída addon → alerta Telegram en < 2 min
+- Recuperación → alerta "resolved"
+- Heartbeat missing → alerta "dead man's switch"
+- Dashboard externo muestra uptime 99.9%+ histórico
+
+#### Tests Requeridos
+- Simular caída: `docker stop stremio-unified` → alerta llega
+- Simular latencia: `tc qdisc add dev eth0 root netem delay 5s` → alerta latency
+
+#### Archivos Afectados
+- `src/jobs/heartbeat.js` (nuevo, job interno)
+- `docs/runbooks/` (nuevos)
+- `.env.unified.example` (añadir `HEALTHCHECKS_IO_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`)
+
+---
+
+## 🟢 FASE C — PRODUCTO (Multi-dispositivo, Observabilidad, CI/CD Avanzado)
+
+---
+
+### **F11: config-panel-auth** 🟢 MEDIO
+**Rama:** `feature/config-panel-auth`  
+**Objetivo:** Panel `/configure` con login (magic link o Cloudflare Access), no token en localStorage
+
+#### Checklist
+- [ ] **Auth Strategy:** Delegar a Cloudflare Access (si túnel) o Magic Link email (si Tailscale/VPS directo)
+- [ ] **Session:** JWT en cookie HttpOnly + SameSite=Lax, 24h expiry, refresh silencioso
+- [ ] **Frontend:** `public/index.html` → `public/configure/` (mini SPA: login, config, devices)
+  - Login: email → magic link → callback → set cookie → redirect `/configure`
+  - Config: formulario reactivo, validación client + server
+  - Devices: lista `configId` activos, botón revocar
+- [ ] **Backend:** `src/routes/configure-panel.js`
+  - `GET /configure` → sirve SPA si autenticado, 401/redirect login si no
+  - `POST /api/auth/magic-link` → envía email (SendGrid/Resend/Postmark)
+  - `GET /api/auth/callback?token=` → valida, set cookie
+  - `GET /api/devices` → lista configs del usuario (owner)
+  - `DELETE /api/devices/:configId` → revoca
+- [ ] **Owner binding:** `user_configs` tabla → `owner_email` (email verificado via magic link)
+- [ ] **Migración:** Configs existentes sin owner → marcar `legacy=true`, migración asistida en UI
+
+#### Criterios de Aceptación
+- `/configure` sin auth → redirect a login
+- Magic link email llega en < 30s, click → cookie set → acceso panel
+- Panel muestra config actual, permite editar API keys, catálogos, streams
+- Lista devices con `configId`, último uso, botón revocar funciona
+- Revocar → `configId` invalidado inmediatamente (404 en addon)
+- No tokens en localStorage (solo cookie HttpOnly)
+
+#### Tests Requeridos
+- `tests/configure-panel.test.js`: login flow, config CRUD, device revocation
+- E2E con Playwright (opcional): login → edit → save → verify addon works
+
+#### Archivos Afectados
+- `public/configure/` (nuevo: index.html, app.js, style.css)
+- `src/routes/configure-panel.js` (nuevo)
+- `src/db/postgres.js` (tabla `user_configs` + `owner_email`, `verified_at`)
+- `src/middleware/auth.js` (nuevo: JWT verify, cookie parse)
+- `tests/configure-panel.test.js` (nuevo)
+
+---
+
+### **F12: multi-device-config** 🟢 MEDIO
+**Rama:** `feature/multi-device-config`  
+**Objetivo:** Un `configId` por dispositivo, revocación individual, sin romper otros
+
+#### Checklist
+- [ ] **Device Registration:** Al instalar addon (`GET /c/{configId}/manifest.json`), si `configId` nuevo → registrar device: `device_id` (hash UA + IP), `last_seen`, `name` (editable)
+- [ ] **Device List:** En panel `/configure` → sección "Mis Dispositivos"
+- [ ] **Revocación Individual:** `DELETE /api/devices/:configId` → soft delete, addon devuelve 404 solo para ese `configId`
+- [ ] **Config Compartida (Opcional):** "Clonar config a nuevo dispositivo" → nuevo `configId` con misma config cifrada
+- [ ] **Expiración por Inactividad:** `configId` sin `last_seen` > 90 días → auto-revocado (job diario)
+- [ ] **Audit Log:** Tabla `config_audit` (config_id, action, ip, user_agent, timestamp)
+
+#### Criterios de Aceptación
+- Instalar addon en TV → aparece en "Mis Dispositivos" con nombre "Living Room TV"
+- Instalar en PC → aparece "Office PC"
+- Revocar TV → TV muestra "Addon no encontrado", PC sigue funcionando
+- Clonar config → nuevo `configId` instalable, config idéntica
+- Inactividad 90 días → auto-limpieza (job verificado)
+
+#### Tests Requeridos
+- `tests/multi-device.test.js`: registro, listado, revocación, clonación, expiración
+- Integración: 2 `configId` simultáneos, revocar uno, otro sigue vivo
+
+#### Archivos Afectados
+- `src/db/postgres.js` (tablas `devices`, `config_audit`)
+- `src/routes/manifest.js` (device registration en `/c/:configId/manifest.json`)
+- `src/routes/configure-panel.js` (device management endpoints)
+- `src/jobs/device-cleanup.js` (nuevo, cron diario)
+- `tests/multi-device.test.js` (nuevo)
+
+---
+
+### **F13: observability-metrics** 🟢 MEDIO
+**Rama:** `feature/observability-metrics`  
+**Objetivo:** Métricas Prometheus (`/metrics`) + Grafana Cloud dashboards
+
+#### Checklist
+- [ ] **Prom Client:** `prom-client` en `src/metrics.js`
+  - Counters: `http_requests_total{method,route,status}`, `stream_requests_total{source,status}`, `cache_hits_total{layer,type}`, `trakt_api_calls_total{endpoint,status}`, `errors_total{type}`
+  - Histograms: `http_request_duration_seconds{method,route}`, `stream_latency_seconds{source}`, `cache_latency_seconds{layer}`
+  - Gauges: `active_configs`, `redis_connected`, `postgres_connected`, `memory_usage_bytes`
+- [ ] **Endpoint:** `GET /metrics` (expuesto en `:3334`, scrapeable por Prometheus)
+- [ ] **Grafana Cloud:** Crear dashboards (importar JSON):
+  - **Overview:** RPS, latency p50/p95/p99, error rate, active configs
+  - **Streams:** Latencia por fuente (Comet/MediaFusion/AIOStreams), cache hit ratio, fallback rate
+  - **Trakt/TMDB:** API calls, rate limit hits, latency
+  - **System:** Memory, CPU, Redis/Postgres connections
+- [ ] **Alertas Grafana:** Error rate > 5% 5m, p99 latency > 5s 5m, active configs drop > 50%
+
+#### Criterios de Aceptación
+- `curl http://localhost:3334/metrics` → métricas Prometheus válidas
+- Dashboards Grafana Cloud muestran datos en tiempo real
+- Alertas disparan en condiciones de test (inyectar errores/latencia)
+- Cardinalidad controlada (labels: route, source, status — NO user_id, configId)
+
+#### Tests Requeridos
+- `tests/metrics.test.js`: counters incrementan, histograms registran, labels correctos
+- Verificar cardinalidad: `promtool query instant 'count by (__name__)({__name__=~".+"})'`
+
+#### Archivos Afectados
+- `src/metrics.js` (nuevo)
+- `src/app.js` (middleware metrics + `/metrics` endpoint)
+- `src/routes/stream.js`, `catalog.js`, `meta.js`, `trakt-sync.js` (instrumentación)
+- `src/middleware/cache.js` (cache hits/misses)
+- `grafana/dashboards/` (nuevo: JSON dashboards)
+- `tests/metrics.test.js` (nuevo)
+
+---
+
+### **F14: observability-tracing** 🟢 MEDIO
+**Rama:** `feature/observability-tracing`  
+**Objetivo:** Trazas distribuidas OpenTelemetry → Grafana Tempo / Jaeger
+
+#### Checklist
+- [ ] **OTel SDK:** `@opentelemetry/sdk-node`, `@opentelemetry/auto-instrumentations-node`
+- [ ] **Exporter:** OTLP HTTP → Grafana Cloud Tempo endpoint (gratis)
+- [ ] **Instrumentación Automática:** Express, fetch, pg, ioredis, axios
+- [ ] **Spans Personalizados:**
+  - `/stream` → child spans: `fetch_comet`, `fetch_mediafusion`, `fetch_aiostreams`, `dedupe`, `cache_set`
+  - `/meta` → child spans: `tmdb_find`, `tmdb_detail`, `tmdb_seasons`, `rpdb_poster`, `fanart_art`, `trakt_checkmarks`
+  - `/catalog` → child spans: `trakt_fetch`, `tmdb_enrich`, `cache_set`
+- [ ] **Contexto:** `traceparent` propagado a llamadas salientes (Trakt, TMDB, backends)
+- [ ] **Sampling:** `ParentBasedTraceIdRatio` 0.1 (10%) + always sample errors
+
+#### Criterios de Aceptación
+- Traza completa visible en Grafana Tempo para request `/stream`
+- Latencia por span identificable (cuello de botella visible)
+- Errores marcados en span (status: error, exception event)
+- Sampling respeta 10% + errores
+
+#### Tests Requeridos
+- `tests/tracing.test.js`: spans creados, atributos correctos, propagación `traceparent`
+- Verificar en Tempo: buscar trace por `http.route=/stream`
+
+#### Archivos Afectados
+- `src/telemetry.js` (nuevo: setup OTel)
+- `src/index.js` (inicializar telemetry al inicio)
+- `src/routes/stream.js`, `meta.js`, `catalog.js` (spans manuales)
+- `package.json` (deps OTel)
+- `.env.unified.example` (OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME)
+
+---
+
+### **F15: advanced-ci-cd** 🟢 MEDIO
+**Rama:** `feature/advanced-ci-cd`  
+**Base:** F05 completado, añadir: SBOM, signing, deploy staging, release automation
+
+#### Checklist
+- [ ] **SBOM:** `syft ghcr.io/<usuario>/homeserver-unified:<tag> -o spdx-json=sbom.spdx.json` → upload artifact
+- [ ] **Cosign Signing:** `cosign sign --yes ghcr.io/<usuario>/homeserver-unified:<tag>` (keyless con GitHub OIDC)
+- [ ] **Verify:** `cosign verify --certificate-identity-regexp 'https://github.com/<usuario>/homeserver' ghcr.io/...`
+- [ ] **Staging Deploy:** Job `deploy-staging` en PRs a `develop` → deploy a VPS staging (SSH + compose)
+- [ ] **Release Automation:** `release.yml` en tag `v*` → changelog auto (conventional-changelog), GH Release, imagen `vX.Y.Z` + `latest`
+- [ ] **Rollback:** Job manual `rollback` → deploy tag anterior en prod
+- [ ] **Dependabot Auto-merge:** Para `patch` + `minor` con CI verde + tests passing
+
+#### Criterios de Aceptación
+- Imagen en GHCR tiene SBOM artifact descargable
+- `cosign verify` pasa para imagen `latest` y tags `v*`
+- PR a `develop` → staging deploy automático (URL efímera)
+- Tag `v1.2.3` → Release GitHub + imágenes `v1.2.3` + `latest` firmadas
+- Rollback manual funciona en < 5 min
+
+#### Tests Requeridos
+- Pipeline completo en release tag de prueba
+- Verificar SBOM: `syft` output válido SPDX
+- Verificar firma: `cosign verify` + `crane manifest`
+
+#### Archivos Afectados
+- `.github/workflows/ci.yml` (añadir sbom, sign, staging)
+- `.github/workflows/release.yml` (nuevo)
+- `.github/dependabot.yml` (auto-merge config)
+- `renovate.json` (si usado)
+
+---
+
+### **F16: load-testing** 🟢 MEDIO
+**Rama:** `feature/load-testing`  
+**Objetivo:** Tests de carga k6 + chaos engineering básico
+
+#### Checklist
+- [ ] **k6 Scripts:** `tests/load/`
+  - `stream-load.js`: 100 VUs, 5 min, ramp-up, `GET /c/{id}/stream/series/tt0111161:1:1.json`
+  - `catalog-load.js`: 50 VUs, `GET /c/{id}/catalog/movie/trakt-trending.json?skip=0&limit=20`
+  - `meta-load.js`: 50 VUs, `GET /c/{id}/meta/series/tt0111161.json`
+  - `mixed-load.js`: combinación realista (70% stream, 20% meta, 10% catalog)
+- [ ] **Thresholds:** p99 < 2s (stream), p99 < 1s (meta/catalog), error rate < 1%
+- [ ] **CI Integration:** Job `load-test` en `release.yml` (o manual) contra staging
+- [ ] **Chaos (Opcional):** Litmus/Gremlin: kill pod `stremio-unified`, latency injection, Redis down
+- [ ] **Resultados:** Dashboard k6 + reporte HTML en artifacts
+
+#### Criterios de Aceptación
+- `k6 run tests/load/mixed-load.js` pasa thresholds en staging
+- Reporte HTML generado y subido a CI artifacts
+- Chaos experiment: kill pod → recovery < 30s (healthcheck + restart policy)
+
+#### Tests Requeridos
+- `tests/load/*.js` (4 scripts k6)
+- CI job ejecuta en staging pre-release
+
+#### Archivos Afectados
+- `tests/load/` (nuevo directorio)
+- `.github/workflows/load-test.yml` (nuevo, manual trigger)
+- `docs/load-test-results/` (reportes archivados)
+
+---
+
+### **F17: runbooks-docs** 🟢 BAJO
+**Rama:** `feature/runbooks-docs`  
+**Objetivo:** Documentación operativa completa para producción
+
+#### Checklist
+- [ ] **Runbooks (`docs/runbooks/`):**
+  - `addon-down.md`: diagnóstico healthcheck, logs, restart, rollback
+  - `high-latency.md`: identificar fuente (Trakt/TMDB/backends), cache, circuit breaker
+  - `trakt-rate-limit.md`: backoff, cache negativo, reducir concurrencia
+  - `cert-expiry.md`: renovar cert Tailscale/Cloudflare, verificar HSTS
+  - `backup-restore.md`: procedimiento restore punto en el tiempo
+  - `config-revocation.md`: revocar dispositivo comprometido
+  - `secret-rotation.md`: rotar keys sin downtime
+- [ ] **API Docs:** OpenAPI 3.0 spec en `docs/api/openapi.yaml` (endpoints internos + addon)
+- [ ] **Arquitectura Actualizada:** `docs/02-Arquitectura.md` con addon unificado, config server-side, despliegue
+- [ ] **Troubleshooting:** `docs/08-Guia-Server.md` actualizado con Fase A/B/C cambios
+
+#### Criterios de Aceptación
+- Runbooks seguibles por otro dev (paso a paso, comandos exactos)
+- OpenAPI spec válida (`swagger-codegen validate`)
+- Arquitectura refleja estado real post-Fase A/B
+
+#### Tests Requeridos
+- Validar OpenAPI: `swagger-codegen validate -i docs/api/openapi.yaml`
+- Peer review: otro dev sigue runbook `addon-down.md` en staging
+
+#### Archivos Afectados
+- `docs/runbooks/` (7 archivos nuevos)
+- `docs/api/openapi.yaml` (nuevo)
+- `docs/02-Arquitectura.md` (actualizar)
+- `docs/08-Guia-Server.md` (actualizar)
+
+---
+
+## 📋 Matriz de Dependencias (Orden de Ejecución)
+
+```mermaid
+graph TD
+    F01 --> F02
+    F01 --> F05
+    F02 --> F03
+    F02 --> F04
+    F02 --> F05
+    F02 --> F06
+    F02 --> F07
+    F02 --> F08
+    F02 --> F09
+    F02 --> F10
+    F03 --> F04
+    F03 --> F11
+    F04 --> F11
+    F03 --> F12
+    F11 --> F12
+    F05 --> F15
+    F07 --> F17
+    F08 --> F17
+    F13 --> F14
+    F13 --> F16
+    F15 --> F16
+```
+
+---
+
+## 🎯 Quick Wins (Pueden Hacerse en Paralelo, Sin Bloquear)
+
+| Quick Win | Rama | Esfuerzo | Valor |
+|-----------|------|----------|-------|
+| Actualizar `docs/05-Seguridad.md` | `docs/update-security-doc` | 1 h | Contexto equipo |
+| Añadir `.editorconfig` | `chore/editorconfig` | 15 min | Consistencia |
+| Renovar cert `local-ip.co` (vence 2026-12-22) | `chore/renew-cert` | 30 min | Evitar breaking TV |
+| Hardening `start-homeserver.bat` (idempotente, sin `docker rm -f`) | `chore/start-script` | 1 h | DX |
+| Unificar versiones `package.json` / `manifest.js` / `index.js` | `chore/version-sync` | 30 min | Release limpio |
+
+---
+
+## 📝 Convenciones por Feature
+
+| Convención | Detalle |
+|------------|---------|
+| **Rama** | `feature/<slug>` desde `develop` |
+| **Commits** | `feat(<slug>): descripción` / `fix(<slug>): descripción` |
+| **PR Title** | `[F##] <Título>` ej: `[F03] Config server-side: configId + AES-GCM` |
+| **PR Description** | Checklist del feature + criterios aceptación + cómo testear |
+| **Review** | 1 approval mínimo, CI verde, tests nuevos pasan |
+| **Merge** | Squash & merge a `develop`, borrar rama |
+| **Changelog** | Actualizar `CHANGELOG.md` en mismo PR (Keep a Changelog format) |

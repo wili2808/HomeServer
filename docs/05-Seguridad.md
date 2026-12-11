@@ -11,7 +11,7 @@
 1. **Contraseñas**: cambiar la contraseña por defecto de Portainer en el primer inicio.
 2. **.env**: nunca versionar el archivo `.env` (ya está en `.gitignore`).
 3. **Cloudflare Tunnel**: usar un token de túnel dedicado, no compartido.
-4. **Firewall**: bloquear puertos de administración (9000, 3000) en el firewall de Windows si no se necesitan desde otros dispositivos locales.
+4. **Firewall**: bloquear puertos de administración (9000, 3002) en el firewall de Windows si no se necesitan desde otros dispositivos locales.
 5. **Actualizaciones**: Watchtower mantiene los contenedores actualizados automáticamente.
 6. **Backups**: mantener backups actualizados de `data/` por si falla algún contenedor.
 

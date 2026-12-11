@@ -1,12 +1,56 @@
-node_modules
-tests
-coverage
+# === DEPENDENCIAS ===
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# === TESTS Y COVERAGE ===
+tests/
+coverage/
+.nyc_output/
+*.test.js
+*.spec.js
+jest.config.js
+
+# === CONFIG LOCAL ===
 .env
 .env.*
 !.env.example
-*.log
-.git
+!.env.unified.example
+
+# === GIT ===
+.git/
 .gitignore
-docs
+
+# === DOCS ===
+docs/
 README.md
-Dockerfile
+CHANGELOG.md
+
+# === IDE Y OS ===
+.vscode/
+.idea/
+*.swp
+*.swo
+Thumbs.db
+.DS_Store
+
+# === BUILD ARTIFACTS ===
+dist/
+build/
+*.tsbuildinfo
+
+# === LOGS ===
+*.log
+data/
+backups/
+
+# === DOCKER ===
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# === CERTIFICADOS ===
+*.pem
+*.key
+*.crt

@@ -1,0 +1,199 @@
+# 07 — Execution Tracker (Seguimiento de Ejecución)
+
+> **Propósito:** Visibilidad diaria de progreso, bloqueos, decisiones y próximo pasos.
+> Actualizar **diariamente** al final de la jornada. Compartir en standup/async.
+
+---
+
+## 📊 Resumen Ejecutivo (Actualizar Semanalmente)
+
+| Métrica | Valor Actual | Target | Tendencia |
+|---------|--------------|--------|-----------|
+| **Fase Actual** | A — Sanear | A completa Semana 2 | 🟡 En progreso |
+| **Features Completadas** | 0 / 17 | 17 | ⬜ |
+| **Tests Totales** | 93 | 270+ | 📈 +177 |
+| **Coverage Global** | ~70% | ≥ 80% | 📈 |
+| **Security Gates** | 0/6 Pass | 6/6 Pass | 🔴 |
+| **CI/CD Pipeline** | Parcial (CI base) | Completo + Release | 🟡 |
+| **Deploy Status** | Local LAN only | Tailscale/Cloudflare + VPS | 🔴 |
+| **Blockers Activos** | 3 | 0 | 🔴 |
+
+---
+
+## 🗓️ Log Diario (Actualizar Diario)
+
+### Semana 1 (Fase A - Inicio)
+
+| Fecha | Feature | Avance | Bloqueos | Decisiones | Próximo Paso |
+|-------|---------|--------|----------|------------|--------------|
+| 2026-12-10 | F01 | **EN PROGRESO** - gitleaks configurado, .dockerignore actualizado, .gitleaks.toml creado | Secrets en historial Git (2), .env.unified con valores reales, CuentaPass.md/addonsConfigs.md locales | Preparar todo para filter-repo tras rotación | **Usuario: rotar 12 secretos en proveedores** |
+| 2026-12-11 | | | | | |
+| 2026-12-12 | | | | | |
+| 2026-12-13 | | | | | |
+| 2026-12-14 | | | | | |
+| 2026-12-15 | | | | | |
+| 2026-12-16 | | | | | |
+
+### Semana 2 (Fase A - Cierre)
+
+| Fecha | Feature | Avance | Bloqueos | Decisiones | Próximo Paso |
+|-------|---------|--------|----------|------------|--------------|
+| 2026-12-17 | | | | | |
+| 2026-12-18 | | | | | |
+| 2026-12-19 | | | | | |
+| 2026-12-20 | | | | | |
+| 2026-12-21 | | | | | |
+| 2026-12-22 | | | | | |
+| 2026-12-23 | | | | | |
+
+### Semana 3-4 (Fase B)
+
+| Fecha | Feature | Avance | Bloqueos | Decisiones | Próximo Paso |
+|-------|---------|--------|----------|------------|--------------|
+| 2026-12-24 | | | | | |
+| ... | | | | | |
+
+---
+
+## ✅ Feature Tracker (Detalle por Feature)
+
+### FASE A — SANEAR
+
+| Feature | Estado | Rama | PR | CI | Tests Nuevos | Coverage | Docs | Done |
+|---------|--------|------|----|----|--------------|----------|------|------|
+| **F01: security-github-cleanup** | 🟡 **EN PROGRESO** | `feature/security-github-cleanup` | — | — | 0 | — | 01-LIMPIEZA... | ☐ |
+| **F02: dockerize-unified-addon** | ⬜ Not Started | — | — | — | 5 (smoke) | — | compose/unified.yml | ☐ |
+| **F03: config-server-side** | ⬜ Not Started | — | — | — | 40 | — | crypto, config-server | ☐ |
+| **F04: security-hardening** | ⬜ Not Started | — | — | — | 25 | — | actions, ssrf, csp | ☐ |
+| **F05: ci-cd-pipeline** | 🟡 Partial | — | — | ✅ Base | 0 | — | .github/workflows | ☐ |
+| **F06: contract-tests** | ⬜ Not Started | — | — | — | 35 | — | trakt, tmdb, rpdb, fanart | ☐ |
+
+### FASE B — PUBLICAR PRIVADO
+
+| Feature | Estado | Rama | PR | CI | Tests | Docs | Done |
+|---------|--------|------|----|----|-------|------|------|
+| **F07: tailscale-deploy** | ⬜ Not Started | — | — | — | Manual | Guía Server | ☐ |
+| **F08: cloudflare-tunnel** | ⬜ Not Started | — | — | — | Manual | Guía Server | ☐ |
+| **F09: automated-backups** | ⬜ Not Started | — | — | — | Restore test | Backups.md | ☐ |
+| **F10: external-monitoring** | ⬜ Not Started | — | — | — | Heartbeat test | Runbooks | ☐ |
+
+### FASE C — PRODUCTO
+
+| Feature | Estado | Rama | PR | CI | Tests | Docs | Done |
+|---------|--------|------|----|----|-------|------|------|
+| **F11: config-panel-auth** | ⬜ Not Started | — | — | — | 20 (int+e2e) | API, Runbooks | ☐ |
+| **F12: multi-device-config** | ⬜ Not Started | — | — | — | 18 (int+e2e) | API | ☐ |
+| **F13: observability-metrics** | ⬜ Not Started | — | — | — | 20 (unit+int) | Grafana JSON | ☐ |
+| **F14: observability-tracing** | ⬜ Not Started | — | — | — | 15 (unit+int) | Tempo setup | ☐ |
+| **F15: advanced-ci-cd** | ⬜ Not Started | — | — | — | Pipeline | Release.yml | ☐ |
+| **F16: load-testing** | ⬜ Not Started | — | — | — | 4 k6 scripts | Reports | ☐ |
+| **F17: runbooks-docs** | ⬜ Not Started | — | — | — | Peer review | 7 runbooks + OpenAPI | ☐ |
+
+---
+
+## 🔴 Blockers Activos (Actualizar Inmediatamente)
+
+| # | Blocker | Feature Afectada | Dueño | Desde | Acción Requerida | Resuelto |
+|---|---------|------------------|-------|-------|------------------|----------|
+| 1 | Secretos en historial Git | F01, F05 | — | 2026-11-19 | `git filter-repo` + rotar 12 secretos | ☐ |
+| 2 | `package-lock.json` no versionado | F01, F05 | — | 2026-11-19 | `npm ci` + commit lockfile | ☐ |
+| 3 | CI/CD incompleto (falta Trivy, SBOM, Sign, Release) | F05 | — | 2026-11-19 | Completar `.github/workflows/ci.yml` | ☐ |
+| 4 | Config en URL (SEC-01) | F03 | — | 2026-11-19 | Implementar configId + AES-GCM | ☐ |
+| 5 | Cert `local-ip.co` vence 2026-12-22 | F07 | — | 2026-11-19 | Renovar o migrar a Tailscale | ☐ |
+
+---
+
+## 📈 Métricas de Velocidad (Sprint/Week)
+
+| Semana | Features Planificadas | Features Done | Tests Añadidos | Coverage Δ | Bugs Introducidos | Bugs Cerrados |
+|--------|----------------------|---------------|----------------|------------|-------------------|---------------|
+| 1 (12-18 Dic) | F01, F02 | 0 | 0 | 0% | 0 | 0 |
+| 2 (19-25 Dic) | F03, F04, F06 | 0 | 0 | 0% | 0 | 0 |
+| 3 (26 Dic-1 Ene) | F05, F07/F08 | 0 | 0 | 0% | 0 | 0 |
+| 4 (2-8 Ene) | F09, F10 | 0 | 0 | 0% | 0 | 0 |
+
+---
+
+## 🎯 Próximos 3 Pasos Inmediatos (Prioridad Absoluta)
+
+| Prioridad | Acción | Feature | Estimación | Responsable | Due |
+|-----------|--------|---------|------------|-------------|-----|
+| **1** | Rotar 12 secretos en proveedores + actualizar `.env` | F01 | 2-3 h | — | Hoy |
+| **2** | `git filter-repo --path .env.unified --invert-paths --force` + force push | F01 | 30 min | — | Hoy |
+| **3** | Verificar `gitleaks` 0 findings + actualizar `.gitignore`/`.dockerignore` | F01 | 1 h | — | Hoy |
+
+---
+
+## 📝 Decisiones Técnicas Registradas (ADR Log)
+
+| ADR | Fecha | Decisión | Contexto | Alternativas Rechazadas |
+|-----|-------|----------|----------|------------------------|
+| ADR-001 | 2026-11-19 | Config server-side con `configId` + AES-256-GCM | SEC-01 crítico | JWT en URL, encrypt solo client-side |
+| ADR-002 | 2026-11-19 | HMAC-SHA256 en `/trakt-action` con expiración 10 min | SEC-02 | JWT, OAuth2, CSRF token |
+| ADR-003 | 2026-11-19 | Tailscale Serve para HTTPS LAN (Fase B) | 0 €, privado, TLS auto | Cloudflare Tunnel (cuesta), Caddy + ACME (complejo) |
+| ADR-004 | 2026-11-19 | Node 22 Alpine non-root Dockerfile | Node 18 EOL, seguridad | Node 20, distroless |
+| ADR-005 | 2026-11-19 | Testcontainers para integration tests | Realismo, aislamiento | Mocks-only, Docker Compose en CI |
+
+---
+
+## 📅 Hitos (Milestones)
+
+| Hito | Target Date | Criterio | Estado |
+|------|-------------|----------|--------|
+| **M1: Repo GitHub-Safe** | 2026-12-12 | F01 Done (secrets rotados, historia limpia, lockfile, gitleaks 0) | ⬜ |
+| **M2: Addon Dockerizado + Hardened** | 2026-12-15 | F02+F04 Done (build, scan, security tests pass) | ⬜ |
+| **M3: Config Server-Side** | 2026-12-20 | F03 Done (configId, encrypt, legacy, revoke, tests) | ⬜ |
+| **M4: CI/CD Completo** | 2026-12-22 | F05+F06 Done (pipeline verde, contract tests, sbom, sign) | ⬜ |
+| **M5: Fase A Completa** | 2026-12-23 | **Todos M1-M4 + Quality Gates A1-A10 Pass** | ⬜ |
+| **M6: Addon 24/7 (Tailscale)** | 2026-01-05 | F07 Done (HTTPS válido, TV instala, monitoring) | ⬜ |
+| **M7: Backups + Monitoring** | 2026-01-10 | F09+F10 Done (restore probado, alertas funcionando) | ⬜ |
+| **M8: Fase B Completa** | 2026-01-12 | **M5+M6+M7 + Quality Gates B1-B5 Pass** | ⬜ |
+| **M9: GA v1.0.0** | 2026-02-15 | **Fase C completa + Quality Gates C1-C7 Pass** | ⬜ |
+
+---
+
+## 🔄 Retrospectiva Semanal (Template)
+
+### Semana del [FECHA]
+
+**¿Qué fue bien?**
+- 
+
+**¿Qué se puede mejorar?**
+- 
+
+**¿Qué empezamos/hacemos distinto la próxima semana?**
+- 
+
+**Action Items:**
+- [ ] 
+- [ ] 
+
+---
+
+## 📋 Checklist Diario (End of Day)
+
+- [ ] Actualizar `07-EXECUTION-TRACKER.md` (log diario, blockers, métricas)
+- [ ] Commits pushed a feature branch
+- [ ] CI verde en feature branch (o documentado por qué no)
+- [ ] Tests nuevos escritos para código nuevo
+- [ ] Documentación actualizada (`docs/` + `CHANGELOG.md`)
+- [ ] Próximo paso claro para mañana (escrito en tracker)
+- [ ] Blockers comunicados (si aplica)
+
+---
+
+## 🔗 Referencias Rápidas
+
+| Documento | Link |
+|-----------|------|
+| Índice Planificación | `docs/planning/00-INDICE-PLANIFICACION.md` |
+| Limpieza Seguridad | `docs/planning/01-LIMPIEZA-SEGURIDAD-GITHUB.md` |
+| Roadmap Despliegue | `docs/planning/02-ROADMAP-DESPLIEGUE-PROFESIONAL.md` |
+| Feature Breakdown | `docs/planning/03-FEATURE-BREAKDOWN.md` |
+| Test Strategy | `docs/planning/04-TEST-STRATEGY.md` |
+| CI/CD Pipeline | `docs/planning/05-CI-CD-PIPELINE.md` |
+| Quality Gates | `docs/planning/06-QUALITY-GATES.md` |
+| Auditoría Técnica | `docs/09-Auditoria.md` |
+| Auditoría 2026-11-19 | `docs/10-Auditoria-2026-11-19.md` |
+| Guía Operativa | `docs/08-Guia-Server.md` |

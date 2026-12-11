@@ -56,3 +56,13 @@ compose/data/catalog-log/
 # Dependencias de build (se instalan con npm ci; el lockfile SÍ se versiona)
 .build/**/node_modules/
 .build/**/coverage/
+
+# Herramientas locales de seguridad (binarios descargados, no versionar)
+gitleaks/
+gitleaks.exe
+gitleaks.zip
+*.bundle
+
+# Reportes de seguridad locales
+trivy-results.sarif
+sbom.spdx.json
