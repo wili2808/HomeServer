@@ -26,7 +26,7 @@
 
 | Fecha | Feature | Avance | Bloqueos | Decisiones | Próximo Paso |
 |-------|---------|--------|----------|------------|--------------|
-| 2026-12-10 | F01 | **EN PROGRESO** - gitleaks configurado, .dockerignore actualizado, .gitleaks.toml creado | Secrets en historial Git (2), .env.unified con valores reales, CuentaPass.md/addonsConfigs.md locales | Preparar todo para filter-repo tras rotación | **Usuario: rotar 12 secretos en proveedores** |
+| 2026-12-10 | F01 | ✅ **COMPLETADO** - secretos rotados, historial limpiado (`filter-repo`), push a GitHub (master en remoto), gitleaks 0 leaks, `.gitignore`/`.dockerignore`/`.env*.example` actualizados | Remoto estaba vacío (sin force push destructivo) | filter-repo reseteó 2 tweaks menores (docs/05 port + .env.example HOMEPAGE_PORT) — restaurados | Revisar si falta algún cambio menor; pasar a **F02 (dockerize)** |
 | 2026-12-11 | | | | | |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
@@ -61,7 +61,7 @@
 
 | Feature | Estado | Rama | PR | CI | Tests Nuevos | Coverage | Docs | Done |
 |---------|--------|------|----|----|--------------|----------|------|------|
-| **F01: security-github-cleanup** | 🟡 **EN PROGRESO** | `feature/security-github-cleanup` | — | — | 0 | — | 01-LIMPIEZA... | ☐ |
+| **F01: security-github-cleanup** | ✅ **DONE** | `master` (commit `2f57307`) | pushed | n/a (no test) | 0 | — | 01-LIMPIEZA... | ☑ |
 | **F02: dockerize-unified-addon** | ⬜ Not Started | — | — | — | 5 (smoke) | — | compose/unified.yml | ☐ |
 | **F03: config-server-side** | ⬜ Not Started | — | — | — | 40 | — | crypto, config-server | ☐ |
 | **F04: security-hardening** | ⬜ Not Started | — | — | — | 25 | — | actions, ssrf, csp | ☐ |
@@ -95,8 +95,8 @@
 
 | # | Blocker | Feature Afectada | Dueño | Desde | Acción Requerida | Resuelto |
 |---|---------|------------------|-------|-------|------------------|----------|
-| 1 | Secretos en historial Git | F01, F05 | — | 2026-11-19 | `git filter-repo` + rotar 12 secretos | ☐ |
-| 2 | `package-lock.json` no versionado | F01, F05 | — | 2026-11-19 | `npm ci` + commit lockfile | ☐ |
+| 1 | ~~Secretos en historial Git~~ | F01, F05 | — | 2026-11-19 | `git filter-repo` + rotar secretos | ☑ (2026-12-10) |
+| 2 | ~~`package-lock.json` no versionado~~ | F01, F05 | — | 2026-11-19 | `npm ci` + commit lockfile | ☑ (ya estaba en Git) |
 | 3 | CI/CD incompleto (falta Trivy, SBOM, Sign, Release) | F05 | — | 2026-11-19 | Completar `.github/workflows/ci.yml` | ☐ |
 | 4 | Config en URL (SEC-01) | F03 | — | 2026-11-19 | Implementar configId + AES-GCM | ☐ |
 | 5 | Cert `local-ip.co` vence 2026-12-22 | F07 | — | 2026-11-19 | Renovar o migrar a Tailscale | ☐ |

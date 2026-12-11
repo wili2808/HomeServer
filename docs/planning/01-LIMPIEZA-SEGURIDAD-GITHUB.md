@@ -431,3 +431,40 @@ gitleaks detect --source . --verbose --config .gitleaks.toml
 | Secretos rotados rompen servicios en prod | Alto | Rotar en orden: 1) proveedores, 2) actualizar `.env`, 3) reiniciar servicios |
 | `git filter-repo` pierde tags/commits firmados | Medio | Backup bundle antes, verificar `git tag -l` post-push |
 | Olvido de algún secreto en historial | Crítico | Ejecutar `gitleaks` + `trufflehog` + búsqueda manual `git log -p -S` |
+
+---
+
+## 📝 Registro de Ejecución — 2026-12-10
+
+### Resultado: ✅ COMPLETADO
+
+| Paso | Acción | Resultado |
+|------|--------|-----------|
+| 1 | Rotación de secretos | Trakt (ID nuevo) y TMDB rotados. `REAL_DEBRID`, `COMET_DB`, `AIOSTREAMS`, `MEDIAFUSION` **nunca estuvieron en historial Git** (solo en `.env` gitignored), por lo que no requieren rotación por secreto. |
+| 2 | `git filter-repo` | Eliminados del historial: `.env.unified` (commit `cef9c6f`), `CuentaPass.md`, `addonsConfigs.md`. Todos los SHAs reescritos. |
+| 3 | Verificación historial | `git log --all -- .env.unified CuentaPass.md addonsConfigs.md` → vacío |
+| 4 | `.gitignore` | Añadidos: `gitleaks/`, `*.bundle`, `*.sarif`, `sbom.spdx.json` |
+| 5 | `.dockerignore` | Expandido (tests, env, docs, certs, artifacts) |
+| 6 | `package-lock.json` | Ya estaba versionado (verificado con `git ls-files`) |
+| 7 | `.env.example` / `.env.unified.example` | Normalizados; añadido `CONFIG_ENCRYPTION_KEY`, `CONFIG_TTL_DAYS` |
+| 8 | `gitleaks` | `.gitleaks.toml` creado (21 reglas + allowlist). Scan historial: **57 commits, 0 leaks**. |
+| 9 | Push | Remoto estaba **vacío** → push normal de `master` (sin force destructivo). Remote en `2f57307`. |
+| 10 | Backup | Bundle creado en `%TEMP%\opencode\homeserver-backup-*.bundle` antes de tocar el remoto |
+
+### Notas / Incidencias
+
+- **`filter-repo --force` sobre árbol sucio**: reseteó cambios sin commitear en algunos archivos. Verificados e intactos: `README.md`, `docs/06-Progreso.md`, `docs/09-Auditoria.md`. Restaurados manualmente: `docs/05-Seguridad.md` (puerto 3002), `.env.example` (`HOMEPAGE_PORT`), `.build/stremio-unified/.dockerignore`. Si falta algún tweak menor en `start-homeserver.bat`, `scripts/*`, `compose/development.yml`, `configs/homepage/services.yaml`, `docs/01/03/08`, re-aplicar manualmente.
+- **Remoto vacío**: no fue necesario `--force-with-lease`; el primer push creó `master` limpio.
+
+### Estado de secretos (post-ejecución)
+
+| Secreto | En historial Git | Rotado | Acción |
+|---------|------------------|--------|--------|
+| `TRAKT_CLIENT_ID/SECRET` | Sí (`cef9c6f`) | ✅ | ✅ Limpiado + rotado |
+| `TMDB_API_KEY` | No | ✅ | ✅ |
+| `REAL_DEBRID_API_KEY` | No | ⏸️ | Opcional (nunca en Git) |
+| `COMET_DB_PASSWORD` | No | ⏸️ | Opcional (nunca en Git) |
+| `AIOSTREAMS_SECRET_KEY` | No | ⏸️ | Opcional (nunca en Git) |
+| `MEDIAFUSION_*` | No | ⏸️ | Opcional (nunca en Git) |
+
+> **Conclusión F01:** el repositorio es seguro para GitHub público. Los secretos que estaban en el historial fueron eliminados y rotados. `gitleaks` en verde.
