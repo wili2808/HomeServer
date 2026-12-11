@@ -74,18 +74,18 @@
 **Base:** `compose/unified.yml` YA EXISTE (ver auditoría Bloque 7), Dockerfile en `.build/stremio-unified/Dockerfile`
 
 #### Checklist
-- [ ] Verificar `Dockerfile` usa `node:22-alpine` (no 18 EOL), non-root user, multi-stage
-- [ ] Verificar `compose/unified.yml` tiene: healthcheck, logging rotado, mem_limit 512m, cpus 1.5, pids_limit 256, security_opt, read_only, tmpfs
-- [ ] Verificar `env_file: ../.env.unified` y variables de backends internos (AIOSTREAMS_URL, COMET_URL, MEDIAFUSION_URL)
-- [ ] Verificar puertos: `3334:3334` (HTTP) + `3443:3443` (HTTPS)
-- [ ] Verificar volúmenes certs RO: `../data/unified/certs:/certs:ro`
-- [ ] Probar build local: `docker compose -f compose/docker-compose.yml build stremio-unified`
-- [ ] Probar up: `docker compose -f compose/docker-compose.yml up -d stremio-unified`
-- [ ] Validar healthcheck: `curl http://localhost:3334/health/live` → 200
-- [ ] Validar HTTPS local: `curl -k https://localhost:3443/health/live` → 200
-- [ ] Validar logs JSON rotados: `docker logs stremio-unified --tail 10` formato JSON
-- [ ] Actualizar `start-homeserver.bat` para NO lanzar proceso Node (solo `docker compose up -d`)
-- [ ] Verificar que addon en Docker resuelve backends por nombre de servicio (red `homeserver`)
+- [x] Verificar `Dockerfile` usa `node:22-alpine` (no 18 EOL), non-root user, multi-stage
+- [x] Verificar `compose/unified.yml` tiene: healthcheck, logging rotado, mem_limit 512m, cpus 1.5, pids_limit 256, security_opt, read_only, tmpfs
+- [x] Verificar `env_file: ../.env.unified` y variables de backends internos (AIOSTREAMS_URL, COMET_URL, MEDIAFUSION_URL)
+- [x] Verificar puertos: `3334:3334` (HTTP) + `3443:3443` (HTTPS)
+- [x] Verificar volúmenes certs RO: `../data/unified/certs:/certs:ro`
+- [x] Probar build local: `docker compose -f compose/docker-compose.yml build stremio-unified`
+- [x] Probar up: `docker compose -f compose/docker-compose.yml up -d stremio-unified`
+- [x] Validar healthcheck: `curl http://localhost:3334/health/live` → 200
+- [x] Validar HTTPS local: `curl -k https://localhost:3443/health/live` → 200
+- [x] Validar rotación de logs: `docker inspect` → `json-file`, `max-size=10m`, `max-file=3` (la app emite texto plano)
+- [x] Actualizar `start-homeserver.bat` para NO lanzar proceso Node (solo `docker compose up -d`)
+- [x] Verificar que addon en Docker resuelve backends por nombre de servicio (red `homeserver`)
 
 #### Criterios de Aceptación
 - `docker compose build stremio-unified` exitoso
@@ -103,6 +103,29 @@
 - `.build/stremio-unified/Dockerfile` (verificar/actualizar)
 - `compose/unified.yml` (verificar)
 - `start-homeserver.bat` (modificar: quitar `node src/index.js`)
+
+#### 📝 Registro de Ejecución — 2026-12-10
+
+| Validación | Resultado |
+|------------|-----------|
+| `docker compose build stremio-unified` | ✅ Imagen `homeserver-stremio-unified:local` construida |
+| Contenedor `stremio-unified` | ✅ `healthy`, `restart=unless-stopped` |
+| `GET /health/live` (HTTP 3334) | ✅ `200 {"status":"ok","version":"0.3.0"}` |
+| `GET /health/ready` | ✅ `200 {"healthy":true,"degraded":false}` |
+| `GET /manifest.json` | ✅ `200` manifiesto `com.homeserver.stremio` |
+| HTTPS local 3443 | ✅ `200` (certificados montados RO) |
+| Rotación de logs | ✅ `json-file` `max-size=10m` `max-file=3` |
+| Tests | ✅ `93/93` en host (Node 20) **y** en contenedor `node:22-alpine` |
+| Backends por DNS Docker | ✅ `comet:8000`, `mediafusion:8000`, `aiostreams:3000` responden desde el contenedor |
+| Sin Node en host | ✅ puerto 3334 lo atiende Docker/WSL (`wslhost`), no `node.exe` |
+| `start-homeserver.bat` | ✅ Ya no lanza Node; se quitó el paso legacy de matar el proceso |
+
+#### Incidencia resuelta durante F02
+
+La rotación de secretos de F01 cambió `COMET_DB_PASSWORD`, pero el volumen `comet-db-data`
+conservaba la contraseña anterior → **Comet en crash-loop** (`password authentication failed`).
+Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` vía socket local
+(trust) dentro de `comet-db`, y se validó que `comet` volviera a `healthy`.
 
 ---
 

@@ -203,9 +203,9 @@ El script se auto-eleva a administrador y hace:
 1. `wsl -u root service docker start`
 2. `docker compose build stremio-unified` + `docker compose up -d --remove-orphans`
    (idempotente: no borra contenedores ni volúmenes)
-3. Detiene un proceso Node viejo del addon si todavía ocupa `0.0.0.0:3334`
-4. Configura `portproxy` (incluye 3334 y 3443) para acceder desde la LAN
-5. Verifica que el contenedor `stremio-unified` esté corriendo (healthcheck)
+3. Configura `portproxy` (incluye 3334 y 3443) para acceder desde la LAN
+4. Verifica que el contenedor `stremio-unified` esté corriendo (healthcheck)
+5. Reinicia Uptime Kuma para refrescar la caché DNS de los contenedores
 
 **Opción manual:**
 

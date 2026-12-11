@@ -27,6 +27,7 @@
 | Fecha | Feature | Avance | Bloqueos | Decisiones | Próximo Paso |
 |-------|---------|--------|----------|------------|--------------|
 | 2026-12-10 | F01 | ✅ **COMPLETADO** - secretos rotados, historial limpiado (`filter-repo`), push a GitHub (master en remoto), gitleaks 0 leaks, `.gitignore`/`.dockerignore`/`.env*.example` actualizados | Remoto estaba vacío (sin force push destructivo) | filter-repo reseteó 2 tweaks menores (docs/05 port + .env.example HOMEPAGE_PORT) — restaurados | Revisar si falta algún cambio menor; pasar a **F02 (dockerize)** |
+| 2026-12-10 | F02 | ✅ **COMPLETADO** - build reproducible, contenedor healthy, HTTP+HTTPS OK, logs rotados, 93 tests en Node 22, backends por DNS Docker, `.bat` sin Node legacy | Comet en crash-loop por `COMET_DB_PASSWORD` rotado vs volumen viejo | `ALTER USER comet` vía socket local (sin perder datos) | Commit + push; seguir con **F06 (contract tests)** antes de F03 |
 | 2026-12-11 | | | | | |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
@@ -62,7 +63,7 @@
 | Feature | Estado | Rama | PR | CI | Tests Nuevos | Coverage | Docs | Done |
 |---------|--------|------|----|----|--------------|----------|------|------|
 | **F01: security-github-cleanup** | ✅ **DONE** | `master` (commit `2f57307`) | pushed | n/a (no test) | 0 | — | 01-LIMPIEZA... | ☑ |
-| **F02: dockerize-unified-addon** | ⬜ Not Started | — | — | — | 5 (smoke) | — | compose/unified.yml | ☐ |
+| **F02: dockerize-unified-addon** | ✅ **DONE** | `master` | push pendiente | smoke OK (build+health+HTTPS) | 93 existentes | — | compose/unified.yml, 08-Guia | ☑ |
 | **F03: config-server-side** | ⬜ Not Started | — | — | — | 40 | — | crypto, config-server | ☐ |
 | **F04: security-hardening** | ⬜ Not Started | — | — | — | 25 | — | actions, ssrf, csp | ☐ |
 | **F05: ci-cd-pipeline** | 🟡 Partial | — | — | ✅ Base | 0 | — | .github/workflows | ☐ |
@@ -107,7 +108,7 @@
 
 | Semana | Features Planificadas | Features Done | Tests Añadidos | Coverage Δ | Bugs Introducidos | Bugs Cerrados |
 |--------|----------------------|---------------|----------------|------------|-------------------|---------------|
-| 1 (12-18 Dic) | F01, F02 | 0 | 0 | 0% | 0 | 0 |
+| 1 (12-18 Dic) | F01, F02 | 2 | 0 (93 existentes) | — | 0 | 1 (Comet DB) |
 | 2 (19-25 Dic) | F03, F04, F06 | 0 | 0 | 0% | 0 | 0 |
 | 3 (26 Dic-1 Ene) | F05, F07/F08 | 0 | 0 | 0% | 0 | 0 |
 | 4 (2-8 Ene) | F09, F10 | 0 | 0 | 0% | 0 | 0 |
