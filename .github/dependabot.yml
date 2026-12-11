@@ -1,0 +1,40 @@
+version: 2
+
+updates:
+  # Dependencias npm del addon unificado
+  - package-ecosystem: npm
+    directory: /.build/stremio-unified
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Argentina/Buenos_Aires
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    groups:
+      npm-minor:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+
+  # Imagen base del Dockerfile
+  - package-ecosystem: docker
+    directory: /.build/stremio-unified
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Argentina/Buenos_Aires
+    open-pull-requests-limit: 3
+
+  # Actions usadas por los workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Argentina/Buenos_Aires
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ['*']

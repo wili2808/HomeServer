@@ -2,36 +2,66 @@ name: CI
 
 on:
   push:
-    branches: [master]
-    paths:
-      - '.build/stremio-unified/**'
-      - 'compose/unified.yml'
-      - '.github/workflows/ci.yml'
+    branches: [master, develop]
   pull_request:
-    paths:
-      - '.build/stremio-unified/**'
-      - 'compose/unified.yml'
-      - '.github/workflows/ci.yml'
+    branches: [master, develop]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/homeserver-unified
+  ADDON_DIR: .build/stremio-unified
+
 jobs:
-  test:
-    name: Lint, tests y auditoría
+  # ══════════════════════════════════════════════════════════════════════════
+  # Seguridad: historial completo, sin secretos (gitleaks)
+  # ══════════════════════════════════════════════════════════════════════════
+  secrets:
+    name: Escaneo de secretos (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (historial completo)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/repo" \
+            zricethezav/gitleaks:latest detect \
+            --source /repo \
+            --config /repo/.gitleaks.toml \
+            --no-banner \
+            --redact
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Calidad: lint, tests (unit + contract), cobertura y auditoría
+  # ══════════════════════════════════════════════════════════════════════════
+  verify:
+    name: Lint, tests, cobertura y auditoría
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: .build/stremio-unified
+        working-directory: ${{ env.ADDON_DIR }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: .build/stremio-unified/package-lock.json
+          cache-dependency-path: ${{ env.ADDON_DIR }}/package-lock.json
 
       - name: Instalar dependencias
         run: npm ci
@@ -39,20 +69,98 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Tests
-        run: npm test
+      - name: Tests + cobertura
+        run: npm test -- --coverage --coverageReporters=text-summary --coverageReporters=lcov
+
+      - name: Subir reporte de cobertura
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: ${{ env.ADDON_DIR }}/coverage
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Auditoría de dependencias de producción
         run: npm audit --omit=dev --audit-level=critical
 
+  # ══════════════════════════════════════════════════════════════════════════
+  # Imagen: build, SBOM y escaneo de vulnerabilidades
+  # ══════════════════════════════════════════════════════════════════════════
   image:
-    name: Build de la imagen
+    name: Build, SBOM y escaneo (Trivy)
     runs-on: ubuntu-latest
+    needs: verify
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Construir imagen de producción
-        run: docker build -t homeserver-stremio-unified:ci .build/stremio-unified
+        run: docker build --pull -t "$IMAGE_NAME:ci" "$ADDON_DIR"
 
-      - name: Tamaño de la imagen
-        run: docker image inspect homeserver-stremio-unified:ci --format '{{.Size}} bytes'
+      - name: Escanear imagen (falla en HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:ci
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'HIGH,CRITICAL'
+
+      - name: Generar SBOM (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.IMAGE_NAME }}:ci
+          format: spdx-json
+          artifact-name: sbom.spdx.json
+          upload-artifact: true
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Publicación en GHCR (solo master y tags v*)
+  # ══════════════════════════════════════════════════════════════════════════
+  publish:
+    name: Publicar imagen en GHCR
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [secrets, verify, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login en GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Metadatos de la imagen
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=develop,enable=${{ github.ref == 'refs/heads/develop' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Build y push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ env.ADDON_DIR }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

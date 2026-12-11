@@ -17,6 +17,15 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
 COPY public ./public
+
+# El runtime no necesita npm/corepack: se eliminan para reducir superficie de
+# ataque (arrastran decenas de CVEs HIGH/CRITICAL en tar, pacote, cross-spawn).
+RUN rm -rf /usr/local/lib/node_modules/npm \
+           /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm \
+           /usr/local/bin/npx \
+           /usr/local/bin/corepack
+
 USER node
 EXPOSE 3334
 STOPSIGNAL SIGTERM

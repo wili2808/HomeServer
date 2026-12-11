@@ -709,9 +709,18 @@ Golpea las APIs reales usando `../../.env.unified` (TMDB, Trakt, RPDB, Fanart).
 No corre por defecto ni en CI: sin `LIVE_API_TESTS` los 4 tests quedan
 `skipped`. Usalo sólo cuando cambie un contrato externo o se roten las claves.
 
-GitHub Actions corre lo mismo en cada push o PR que toque el addon
-(`.github/workflows/ci.yml`): `npm ci`, lint, tests, auditoría de dependencias
-de producción y build de la imagen.
+GitHub Actions corre en cada push/PR (`.github/workflows/ci.yml`):
+
+1. `gitleaks` sobre el historial completo (falla si aparece un secreto).
+2. `npm ci` + lint + **155 tests** con cobertura (artifact).
+3. `npm audit --omit=dev --audit-level=critical`.
+4. Build de la imagen + **Trivy** (falla en HIGH/CRITICAL, `ignore-unfixed`).
+5. **SBOM** SPDX con Syft (artifact).
+6. En `master`/tags: push a `ghcr.io/<owner>/homeserver-unified` con tags `sha`,
+   `latest` y semver.
+
+> La imagen final elimina `npm`, `npx` y `corepack` (no se usan en runtime):
+> eso bajó el escaneo de **35 HIGH/CRITICAL a 0**.
 
 Lint (ESLint 8, configuración en `.eslintrc.cjs`):
 

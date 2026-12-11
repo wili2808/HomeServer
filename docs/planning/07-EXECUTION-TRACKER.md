@@ -10,11 +10,11 @@
 | Métrica | Valor Actual | Target | Tendencia |
 |---------|--------------|--------|-----------|
 | **Fase Actual** | A — Sanear | A completa Semana 2 | 🟡 En progreso |
-| **Features Completadas** | 3 / 17 (F01, F02, F06) | 17 | 🟡 |
+| **Features Completadas** | 4 / 17 (F01, F02, F05, F06) | 17 | 🟡 |
 | **Tests Totales** | **155** | 270+ | 📈 +62 (F06) |
-| **Coverage Global** | ~70% | ≥ 80% | 📈 |
-| **Security Gates** | 0/6 Pass | 6/6 Pass | 🔴 |
-| **CI/CD Pipeline** | Parcial (CI base) | Completo + Release | 🟡 |
+| **Coverage Global** | 63.5% lines | ≥ 80% | 📈 |
+| **Security Gates** | 2/6 Pass (gitleaks, Trivy) | 6/6 Pass | 🟡 |
+| **CI/CD Pipeline** | Completo (GHCR pendiente 1er run) | Completo + Release | 🟡 |
 | **Deploy Status** | Local LAN only | Tailscale/Cloudflare + VPS | 🔴 |
 | **Blockers Activos** | 3 | 0 | 🔴 |
 
@@ -29,6 +29,7 @@
 | 2026-12-10 | F01 | ✅ **COMPLETADO** - secretos rotados, historial limpiado (`filter-repo`), push a GitHub (master en remoto), gitleaks 0 leaks, `.gitignore`/`.dockerignore`/`.env*.example` actualizados | Remoto estaba vacío (sin force push destructivo) | filter-repo reseteó 2 tweaks menores (docs/05 port + .env.example HOMEPAGE_PORT) — restaurados | Revisar si falta algún cambio menor; pasar a **F02 (dockerize)** |
 | 2026-12-10 | F02 | ✅ **COMPLETADO** - build reproducible, contenedor healthy, HTTP+HTTPS OK, logs rotados, 93 tests en Node 22, backends por DNS Docker, `.bat` sin Node legacy | Comet en crash-loop por `COMET_DB_PASSWORD` rotado vs volumen viejo | `ALTER USER comet` vía socket local (sin perder datos) | Commit + push; seguir con **F06 (contract tests)** antes de F03 |
 | 2026-12-10 | F06 | ✅ **COMPLETADO** - 62 tests de contrato sin red (Trakt 27, TMDB 16, RPDB 9, Fanart 10) + 4 integración skipped; suite total 155; lint limpio | Ninguno | Mocks nativos de `fetch` (cero dependencias) en vez de nock/msw | Commit + push; seguir con **F05 (CI)** para correr contract tests en cada PR |
+| 2026-12-10 | F05 | ✅ **COMPLETADO** - CI con gitleaks, lint, 155 tests+cobertura, audit, build, Trivy (0 HIGH/CRITICAL), SBOM y push GHCR; Dependabot semanal | Trivy detectó 35 HIGH/CRITICAL en `npm`/`corepack` de la imagen base | Eliminar npm/npx/corepack del runtime (no se usan) → 0 vulns | Push y validar primer run; activar branch protection; pasar a **F03** |
 | 2026-12-11 | | | | | |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
@@ -67,8 +68,8 @@
 | **F02: dockerize-unified-addon** | ✅ **DONE** | `master` | pushed (`11ef4e1`) | smoke OK (build+health+HTTPS) | 93 existentes | — | compose/unified.yml, 08-Guia | ☑ |
 | **F03: config-server-side** | ⬜ Not Started | — | — | — | 40 | — | crypto, config-server | ☐ |
 | **F04: security-hardening** | ⬜ Not Started | — | — | — | 25 | — | actions, ssrf, csp | ☐ |
-| **F05: ci-cd-pipeline** | 🟡 Partial | — | — | ✅ Base | 0 | — | .github/workflows | ☐ |
-| **F06: contract-tests** | ✅ **DONE** | `master` | push pendiente | ✅ 62 contract + 4 skipped | **62** | — | tests/contract, 08-Guia | ☑ |
+| **F05: ci-cd-pipeline** | ✅ **DONE** | `master` | push pendiente | YAML OK; 1er run pendiente | 0 | — | ci.yml, dependabot | ☑ |
+| **F06: contract-tests** | ✅ **DONE** | `master` | pushed (`f8257f3`) | ✅ 62 contract + 4 skipped | **62** | — | tests/contract, 08-Guia | ☑ |
 
 ### FASE B — PUBLICAR PRIVADO
 
@@ -111,7 +112,7 @@
 |--------|----------------------|---------------|----------------|------------|-------------------|---------------|
 | 1 (12-18 Dic) | F01, F02 | 2 | 0 (93 existentes) | — | 0 | 1 (Comet DB) |
 | 2 (19-25 Dic) | F03, F04, F06 | 1 (F06) | 62 | — | 0 | 0 |
-| 3 (26 Dic-1 Ene) | F05, F07/F08 | 0 | 0 | 0% | 0 | 0 |
+| 3 (26 Dic-1 Ene) | F05, F07/F08 | 1 (F05) | 0 | 63.5% | 0 | 0 |
 | 4 (2-8 Ene) | F09, F10 | 0 | 0 | 0% | 0 | 0 |
 
 ---
@@ -120,9 +121,9 @@
 
 | Prioridad | Acción | Feature | Estimación | Responsable | Due |
 |-----------|--------|---------|------------|-------------|-----|
-| **1** | Rotar 12 secretos en proveedores + actualizar `.env` | F01 | 2-3 h | — | Hoy |
-| **2** | `git filter-repo --path .env.unified --invert-paths --force` + force push | F01 | 30 min | — | Hoy |
-| **3** | Verificar `gitleaks` 0 findings + actualizar `.gitignore`/`.dockerignore` | F01 | 1 h | — | Hoy |
+| **1** | Push de F05 y validar CI + imagen en GHCR (primer run real) | F05 | 15 min | — | Hoy |
+| **2** | Activar Branch Protection en `master` (require CI + review) | F05 | 5 min | — | Hoy |
+| **3** | Iniciar **F03 (config server-side)** con tests de contrato ya verdes | F03 | 12-16 h | — | Próximo |
 
 ---
 
@@ -145,7 +146,7 @@
 | **M1: Repo GitHub-Safe** | 2026-12-12 | F01 Done (secrets rotados, historia limpia, lockfile, gitleaks 0) | ✅ (2026-12-10) |
 | **M2: Addon Dockerizado + Hardened** | 2026-12-15 | F02+F04 Done (build, scan, security tests pass) | ⬜ |
 | **M3: Config Server-Side** | 2026-12-20 | F03 Done (configId, encrypt, legacy, revoke, tests) | ⬜ |
-| **M4: CI/CD Completo** | 2026-12-22 | F05+F06 Done (pipeline verde, contract tests, sbom, sign) | ⬜ |
+| **M4: CI/CD Completo** | 2026-12-22 | F05+F06 Done (pipeline verde, contract tests, sbom, sign) | 🟡 (F05+F06 done; falta 1er run + cosign) |
 | **M5: Fase A Completa** | 2026-12-23 | **Todos M1-M4 + Quality Gates A1-A10 Pass** | ⬜ |
 | **M6: Addon 24/7 (Tailscale)** | 2026-01-05 | F07 Done (HTTPS válido, TV instala, monitoring) | ⬜ |
 | **M7: Backups + Monitoring** | 2026-01-10 | F09+F10 Done (restore probado, alertas funcionando) | ⬜ |

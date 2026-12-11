@@ -226,39 +226,56 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 **Base:** `.github/workflows/ci.yml` YA CREADO en auditoría (Bloque 7), validar y completar
 
 #### Checklist
-- [ ] **Workflow `.github/workflows/ci.yml`:**
-  - `on: [push, pull_request]` branches: `[master, develop]`
-  - Jobs: `lint` → `test` → `audit` → `build` → `scan` → `push` (solo master/tags)
-  - `lint`: `npm run lint` (ESLint 9 flat config)
-  - `test`: `npm ci && npm test` (93 tests, coverage threshold 80%)
-  - `audit`: `npm audit --omit=dev --audit-level=critical` (fail en critical)
-  - `build`: `docker build --pull -t ghcr.io/${{ github.repository }}/homeserver-unified:${{ github.sha }} .`
-  - `scan`: Trivy scan imagen (fail en HIGH/CRITICAL)
-  - `push`: Login GHCR + push tags `sha`, `latest` (master), `develop` (develop)
-  - `sbom`: `syft` generate SBOM → upload artifact
-  - `cosign`: Firmar imagen (opcional, fase C)
-- [ ] **Dependabot:** `.github/dependabot.yml` para npm + Docker + GitHub Actions
-- [ ] **Renovate:** `renovate.json` (opcional, más potente)
-- [ ] **Branch Protection:** Requerir CI pass + 1 review en `develop` y `master`
-- [ ] **Secrets GHCR:** `GHCR_TOKEN` en repo settings (PAT con `write:packages`)
+- [x] **Workflow `.github/workflows/ci.yml`:**
+  - `on: [push, pull_request]` branches: `[master, develop]` (+ `workflow_dispatch`)
+  - Jobs: `secrets` (gitleaks) → `verify` (lint+test+coverage+audit) → `image` (build+Trivy+SBOM) → `publish` (GHCR, solo master/tags)
+  - `lint`: `npm run lint` (ESLint 8, config actual del proyecto)
+  - `test`: `npm ci && npm test -- --coverage` (**155 tests**; cobertura reportada, gate 80% pendiente de F03/F04)
+  - `audit`: `npm audit --omit=dev --audit-level=critical`
+  - `build`: `docker build --pull -t $IMAGE_NAME:ci .build/stremio-unified`
+  - `scan`: Trivy con `exit-code 1`, `ignore-unfixed`, severidad HIGH/CRITICAL
+  - `push`: GHCR con `GITHUB_TOKEN` (no requiere PAT), tags `sha`, `latest`, `develop`, semver
+  - `sbom`: `anchore/sbom-action` (Syft) → SPDX JSON subido como artifact
+  - `cosign`: Firma keyless diferida a fase C (opcional)
+- [x] **Dependabot:** `.github/dependabot.yml` para npm + Docker + GitHub Actions
+- [ ] **Renovate:** `renovate.json` (opcional, no incluido)
+- [ ] **Branch Protection:** Requerir CI pass + 1 review (configuración manual del repo)
+- [x] **Secrets GHCR:** no hace falta PAT; `permissions: packages: write` + `GITHUB_TOKEN`
 
 #### Criterios de Aceptación
-- PR a `develop` → CI verde (lint, test, audit, build, scan)
-- Merge a `master` → imagen en `ghcr.io/<usuario>/homeserver-unified:latest` + tag SHA
-- Trivy 0 HIGH/CRITICAL vulns en imagen
-- `npm audit` 0 critical
-- Coverage ≥ 80% (lines, functions, branches)
-- Dependabot PRs semanales para deps
+- PR a `develop`/`master` → CI verde (secrets, lint, test, audit, build, scan)
+- Merge a `master` → imagen en `ghcr.io/<owner>/homeserver-unified:latest` + tag SHA
+- Trivy 0 HIGH/CRITICAL vulns en imagen ✅ (ver log)
+- `npm audit` 0 critical ✅
+- Coverage ≥ 80%: **pendiente** (actual 63.5% lines; se activa el gate al cerrar F03/F04)
+- Dependabot PRs semanales ✅
 
 #### Tests Requeridos
-- Pipeline completo en PR de prueba
-- Verificar imagen en GHCR pullable y corrable
+- Pipeline completo en PR de prueba (pendiente del primer push a GitHub)
+- Verificar imagen en GHCR pullable y corrable (pendiente)
 
 #### Archivos Afectados
-- `.github/workflows/ci.yml` (verificar/completar)
+- `.github/workflows/ci.yml` (reescrito)
 - `.github/dependabot.yml` (nuevo)
-- `renovate.json` (opcional, nuevo)
-- `.build/stremio-unified/.dockerignore` (verificar para build limpio)
+- `.build/stremio-unified/Dockerfile` (endurecido: sin npm/corepack en runtime)
+- `.build/stremio-unified/.dockerignore` (verificado)
+
+#### 📝 Registro de Ejecución — 2026-12-10
+
+| Validación | Resultado |
+|------------|-----------|
+| Sintaxis YAML | ✅ `ci.yml` y `dependabot.yml` parsean correctamente |
+| Trivy (imagen previa) | ❌ **35 HIGH/CRITICAL** — todos en `npm`/`corepack` global (tar, pacote, cross-spawn, brace-expansion) |
+| Mitigación | ✅ Se eliminó `npm`, `npx` y `corepack` de la etapa final del Dockerfile (no se usan en runtime) |
+| Trivy (imagen nueva) | ✅ **0 HIGH/CRITICAL** (`--ignore-unfixed`) |
+| Contenedor recreado | ✅ `healthy`; `/health/ready` OK |
+| Tests | ✅ 155 passed / 4 skipped |
+| Cobertura actual | 63.5% lines, 49.6% branches (reportada como artifact, sin bloqueo aún) |
+
+**Pendiente manual (requiere acceso al repo en GitHub):**
+1. Primer push para validar el pipeline real y la publicación en GHCR.
+2. Activar Branch Protection en `master` (require CI + review).
+3. Opcional fase C: firmar imagen con Cosign keyless.
 
 ---
 
