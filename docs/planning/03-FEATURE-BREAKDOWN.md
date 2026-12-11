@@ -264,42 +264,58 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 
 ### **F06: contract-tests** 🟡 ALTO
 **Rama:** `feature/contract-tests`  
-**Objetivo:** Tests de contrato contra APIs externas (Trakt, TMDB, RPDB, Fanart) con nock/msw + tests de integración reales opcionales
+**Objetivo:** Tests de contrato contra APIs externas (Trakt, TMDB, RPDB, Fanart) sin red (mocks de `fetch`) + tests de integración reales opcionales
+
+> **Decisión:** se usaron mocks nativos de `global.fetch` (cero dependencias) en lugar de
+> `nock`/`msw`. Mismo objetivo —validar el contrato HTTP— con menos superficie de ataque
+> en devDependencies y coherente con los tests existentes.
 
 #### Checklist
-- [ ] **Trakt Contract Tests:** `tests/contract/trakt.test.js`
-  - Mock `POST /oauth/token`, `GET /sync/watched/shows`, `GET /users/me`
-  - Validar paginación, rate limit 429 handling, token refresh
-  - Test Device Code Flow: `POST /oauth/device/code`, `GET /oauth/device/token`
-- [ ] **TMDB Contract Tests:** `tests/contract/tmdb.test.js`
-  - Mock `GET /find/{imdb_id}`, `GET /tv/{id}`, `GET /tv/{id}/season/{n}`
-  - Validar `append_to_response=external_ids`, idioma `es-ES`, fallback `en-US`
-- [ ] **RPDB Contract Tests:** `tests/contract/rpdb.test.js`
-  - Mock `GET /movie/{imdb_id}.jpg`, `GET /series/{imdb_id}.jpg`
-  - Validar 404 → fallback TMDB
-- [ ] **Fanart Contract Tests:** `tests/contract/fanart.test.js`
-  - Mock `GET /movies/{tmdb_id}`, `GET /tv/{tmdb_id}`
-  - Validar selección background/logo, timeout 2.5s
-- [ ] **Integración Real (Opcional, manual):** Script `tests/integration/live-api.test.js` con `@integration` tag, requiere secrets reales, corre solo local/CI con secrets
+- [x] **Trakt Contract Tests:** `tests/contract/trakt.test.js` + `tests/contract/trakt-auth.test.js`
+  - Mock `/users/me/watched/*`, `/watchlist/*`, `/recommendations/*`, `/users/settings`
+  - Validar paginación (`x-pagination-page-count`, tope 10), ventanas `skip/limit`, 401/500/red
+  - Device Code Flow: `device/start`, `device/poll`, `slow_down` (429), `access_denied`
+  - Refresh de token (`grant_type=refresh_token`) y reintento sin `redirect_uri`
+- [x] **TMDB Contract Tests:** `tests/contract/tmdb.test.js`
+  - Mock `/find/{imdb_id}`, `/movie/{id}`, `/tv/{id}`, `/tv/{id}/season/{n}`, `/external_ids`
+  - Validar `append_to_response=external_ids`, `include_image_language`, `language` es/en
+  - Validar 404, 429 con reintento, 429 persistente y error de red → `null`
+- [x] **RPDB Contract Tests:** `tests/contract/rpdb.test.js`
+  - Mock póster `img/{type}/{tmdbId}.jpg`
+  - Validar 200/403/404/red, lectura sólo de cabeceras (cancel del body) y caché
+- [x] **Fanart Contract Tests:** `tests/contract/fanart.test.js`
+  - Mock `/movies/{tmdb_id}`, `/tv/{tmdb_id}`
+  - Validar orden de fallback de logos (movie/tv), 404, error de red y ausencia de key
+- [x] **Integración Real (Opcional, manual):** `tests/integration/live-api.test.js`, se activa con `LIVE_API_TESTS=1`, requiere secretos reales
 
 #### Criterios de Aceptación
 - Todos los contract tests pasan en CI (mock, sin red)
-- Cobertura de paths de error: 401, 404, 429, 500, timeout, network error
-- Latencia simulada: tests validan timeouts configurados
+- Cobertura de paths de error: 401, 404, 429, 500, timeout/red
 - Integración real documentada en `docs/08-Guia-Server.md` (cómo correr manual)
 
-#### Tests Requeridos (Nuevos)
-- `tests/contract/trakt.test.js` (≥ 15 tests)
-- `tests/contract/tmdb.test.js` (≥ 10 tests)
-- `tests/contract/rpdb.test.js` (≥ 5 tests)
-- `tests/contract/fanart.test.js` (≥ 5 tests)
-- `tests/integration/live-api.test.js` (manual, documentado)
+#### Tests Requeridos (Nuevos) — reales
+- `tests/contract/trakt.test.js` (**18**) + `trakt-auth.test.js` (**9**) = 27
+- `tests/contract/tmdb.test.js` (**16**)
+- `tests/contract/rpdb.test.js` (**9**)
+- `tests/contract/fanart.test.js` (**10**)
+- **Total contrato: 62 tests** (sin red) + 4 de integración (skipped por defecto)
 
 #### Archivos Afectados
-- `tests/contract/` (nuevo directorio)
+- `tests/contract/` (nuevo directorio + `helpers.js`)
 - `tests/integration/` (nuevo directorio)
 - `package.json` (scripts `test:contract`, `test:integration`)
-- `jest.config.js` (projects o testMatch para separar)
+- No se requirió `jest.config.js`: el `testMatch` por defecto ya incluye subdirectorios
+
+#### 📝 Registro de Ejecución — 2026-12-10
+
+| Validación | Resultado |
+|------------|-----------|
+| `npm run test:contract` | ✅ **62/62** en 5 suites (~3 s) |
+| `npm test` (suite completa) | ✅ **155 passed**, 4 skipped (integración) |
+| `npm run test:integration` sin flag | ✅ 4 skipped (no toca red) |
+| `npm run lint` | ✅ sin errores |
+| Cobertura de errores | ✅ 401, 404, 429 (con reintento), 500, red, timeouts |
+| CI-ready | ✅ sin secretos, sin red, determinista |
 
 ---
 

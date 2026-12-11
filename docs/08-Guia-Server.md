@@ -684,8 +684,30 @@ npm test -- tests/auth.test.js
 
 El script usa `node --experimental-vm-modules` porque el proyecto es ESM.
 
-Estado actual: **93 tests en 16 suites** (config, firma HMAC, manifest, rutas
-HTTP, Trakt, caché, breaker, timeouts, limiter y seguridad).
+Estado actual: **155 tests en 21 suites** (config, firma HMAC, manifest, rutas
+HTTP, Trakt, caché, breaker, timeouts, limiter, seguridad y contratos de APIs).
+
+**Tests de contrato (sin red, mocks de `fetch`):**
+
+```powershell
+npm run test:contract
+```
+
+Cubren Trakt (paginación, ventanas `skip/limit`, 401/500, Device Code Flow y
+refresh de tokens), TMDB (find, detalle de película/serie, temporadas, 429),
+RPDB (200/403/404/timeout) y Fanart (fallbacks de logo). No requieren secretos
+ni conexión; son los que corren en CI.
+
+**Integración real (manual, opcional):**
+
+```powershell
+$env:LIVE_API_TESTS = "1"
+npm run test:integration
+```
+
+Golpea las APIs reales usando `../../.env.unified` (TMDB, Trakt, RPDB, Fanart).
+No corre por defecto ni en CI: sin `LIVE_API_TESTS` los 4 tests quedan
+`skipped`. Usalo sólo cuando cambie un contrato externo o se roten las claves.
 
 GitHub Actions corre lo mismo en cada push o PR que toque el addon
 (`.github/workflows/ci.yml`): `npm ci`, lint, tests, auditoría de dependencias

@@ -1,7 +1,7 @@
 # 04 — Estrategia de Testing (Test Strategy)
 
 > **Objetivo:** Definir qué, cómo, cuándo y dónde testear para garantizar calidad en cada feature.
-> Basado en auditoría: 93 tests/16 suites actuales, meta: cobertura ≥ 80%, pirámide testing sólida.
+> Basado en auditoría: 93 tests/16 suites iniciales → **155 tests/21 suites** tras F02+F06. Meta: cobertura ≥ 80%, pirámide testing sólida.
 
 ---
 
@@ -24,13 +24,13 @@
 |-------|--------|----------|--------------|
 | **Unit** | ~50 tests | ≥ 150 | Jest, ts-jest (si TS), mocks manuales |
 | **Integration** | ~20 tests | ≥ 50 | Jest + Testcontainers (PG/Redis) |
-| **Contract** | 0 | ≥ 40 | Jest + Nock/MSW (Trakt, TMDB, RPDB, Fanart) |
+| **Contract** | **62** (F06) | ≥ 40 ✅ | Jest + mocks nativos de `fetch` (Trakt, TMDB, RPDB, Fanart) |
 | **E2E** | 0 | ≥ 10 | Playwright (configure panel, install flow) |
 | **Load** | 0 | 4 scripts | k6 (staging) |
 | **Security** | 3 tests | ≥ 15 | Jest + custom (HMAC, SSRF, CSP, rate limit) |
 | **Performance** | 0 | ≥ 5 | Jest + benchmarks (cache, dedupe, pagination) |
 
-**Total Objetivo:** ~270 tests (vs 93 actuales)
+**Total Objetivo:** ~270 tests (vs **155 actuales**)
 
 ---
 
@@ -414,7 +414,7 @@ services:
 
 | Métrica | Actual | Objetivo | Frecuencia Review |
 |---------|--------|----------|-------------------|
-| **Total Tests** | 93 | 270+ | Semanal |
+| **Total Tests** | **155** | 270+ | Semanal |
 | **Coverage (lines)** | ~70% | ≥ 80% | Por PR |
 | **Coverage (branches)** | ~65% | ≥ 80% | Por PR |
 | **Flaky Tests** | 0 | 0 | Diario (CI) |

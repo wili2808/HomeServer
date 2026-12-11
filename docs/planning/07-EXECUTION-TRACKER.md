@@ -10,8 +10,8 @@
 | Métrica | Valor Actual | Target | Tendencia |
 |---------|--------------|--------|-----------|
 | **Fase Actual** | A — Sanear | A completa Semana 2 | 🟡 En progreso |
-| **Features Completadas** | 0 / 17 | 17 | ⬜ |
-| **Tests Totales** | 93 | 270+ | 📈 +177 |
+| **Features Completadas** | 3 / 17 (F01, F02, F06) | 17 | 🟡 |
+| **Tests Totales** | **155** | 270+ | 📈 +62 (F06) |
 | **Coverage Global** | ~70% | ≥ 80% | 📈 |
 | **Security Gates** | 0/6 Pass | 6/6 Pass | 🔴 |
 | **CI/CD Pipeline** | Parcial (CI base) | Completo + Release | 🟡 |
@@ -28,6 +28,7 @@
 |-------|---------|--------|----------|------------|--------------|
 | 2026-12-10 | F01 | ✅ **COMPLETADO** - secretos rotados, historial limpiado (`filter-repo`), push a GitHub (master en remoto), gitleaks 0 leaks, `.gitignore`/`.dockerignore`/`.env*.example` actualizados | Remoto estaba vacío (sin force push destructivo) | filter-repo reseteó 2 tweaks menores (docs/05 port + .env.example HOMEPAGE_PORT) — restaurados | Revisar si falta algún cambio menor; pasar a **F02 (dockerize)** |
 | 2026-12-10 | F02 | ✅ **COMPLETADO** - build reproducible, contenedor healthy, HTTP+HTTPS OK, logs rotados, 93 tests en Node 22, backends por DNS Docker, `.bat` sin Node legacy | Comet en crash-loop por `COMET_DB_PASSWORD` rotado vs volumen viejo | `ALTER USER comet` vía socket local (sin perder datos) | Commit + push; seguir con **F06 (contract tests)** antes de F03 |
+| 2026-12-10 | F06 | ✅ **COMPLETADO** - 62 tests de contrato sin red (Trakt 27, TMDB 16, RPDB 9, Fanart 10) + 4 integración skipped; suite total 155; lint limpio | Ninguno | Mocks nativos de `fetch` (cero dependencias) en vez de nock/msw | Commit + push; seguir con **F05 (CI)** para correr contract tests en cada PR |
 | 2026-12-11 | | | | | |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
@@ -63,11 +64,11 @@
 | Feature | Estado | Rama | PR | CI | Tests Nuevos | Coverage | Docs | Done |
 |---------|--------|------|----|----|--------------|----------|------|------|
 | **F01: security-github-cleanup** | ✅ **DONE** | `master` (commit `2f57307`) | pushed | n/a (no test) | 0 | — | 01-LIMPIEZA... | ☑ |
-| **F02: dockerize-unified-addon** | ✅ **DONE** | `master` | push pendiente | smoke OK (build+health+HTTPS) | 93 existentes | — | compose/unified.yml, 08-Guia | ☑ |
+| **F02: dockerize-unified-addon** | ✅ **DONE** | `master` | pushed (`11ef4e1`) | smoke OK (build+health+HTTPS) | 93 existentes | — | compose/unified.yml, 08-Guia | ☑ |
 | **F03: config-server-side** | ⬜ Not Started | — | — | — | 40 | — | crypto, config-server | ☐ |
 | **F04: security-hardening** | ⬜ Not Started | — | — | — | 25 | — | actions, ssrf, csp | ☐ |
 | **F05: ci-cd-pipeline** | 🟡 Partial | — | — | ✅ Base | 0 | — | .github/workflows | ☐ |
-| **F06: contract-tests** | ⬜ Not Started | — | — | — | 35 | — | trakt, tmdb, rpdb, fanart | ☐ |
+| **F06: contract-tests** | ✅ **DONE** | `master` | push pendiente | ✅ 62 contract + 4 skipped | **62** | — | tests/contract, 08-Guia | ☑ |
 
 ### FASE B — PUBLICAR PRIVADO
 
@@ -109,7 +110,7 @@
 | Semana | Features Planificadas | Features Done | Tests Añadidos | Coverage Δ | Bugs Introducidos | Bugs Cerrados |
 |--------|----------------------|---------------|----------------|------------|-------------------|---------------|
 | 1 (12-18 Dic) | F01, F02 | 2 | 0 (93 existentes) | — | 0 | 1 (Comet DB) |
-| 2 (19-25 Dic) | F03, F04, F06 | 0 | 0 | 0% | 0 | 0 |
+| 2 (19-25 Dic) | F03, F04, F06 | 1 (F06) | 62 | — | 0 | 0 |
 | 3 (26 Dic-1 Ene) | F05, F07/F08 | 0 | 0 | 0% | 0 | 0 |
 | 4 (2-8 Ene) | F09, F10 | 0 | 0 | 0% | 0 | 0 |
 
