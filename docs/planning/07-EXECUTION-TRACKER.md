@@ -104,7 +104,7 @@
 | 3 | ~~CI/CD incompleto (falta Trivy, SBOM, Sign, Release)~~ | F05 | — | 2026-11-19 | Completar `.github/workflows/ci.yml` | ☑ (2026-12-10) |
 | 4 | ~~Config en URL (SEC-01)~~ | F03 | — | 2026-11-19 | Implementar configId + AES-GCM | ☑ (2026-12-11) |
 | 5 | Cert `local-ip.co` vence 2026-12-22 | F07 | — | 2026-11-19 | Renovar o migrar a Tailscale | ☐ |
-| 6 | **Cuenta de GitHub bloqueada por facturación**: los jobs del `CI` (run `48706483138`) fallan en 3 s sin ejecutar steps con `The job was not started because your account is locked due to a billing issue`. Por eso tampoco hay imagen en GHCR (404) | F05 | Usuario | 2026-12-11 | Entrar a <https://github.com/settings/billing>, regularizar método de pago/facturas y límite de gasto; luego **Re-run all jobs** del run o push nuevo | ☐ |
+| 6 | **Cuenta de GitHub bloqueada por facturación**: los jobs del `CI` (run `48706483138`) fallan en 3 s sin ejecutar steps con `The job was not started because your account is locked due to a billing issue`. Por eso tampoco hay imagen en GHCR (404) | F05 | Usuario | 2026-12-11 | Abrir ticket en GitHub Support (texto en `05-CI-CD-PIPELINE.md`) y, mientras tanto, correr `scripts/ci-local.ps1` (validado: gitleaks 0, 177 tests, Trivy 0 HIGH/CRITICAL) | 🟡 |
 
 ---
 
