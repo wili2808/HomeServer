@@ -79,7 +79,7 @@ function Invoke-Wsl {
 # ─── 1. Secretos ────────────────────────────────────────────────
 if (-not $SkipSecrets) {
     Invoke-Gate 'Gitleaks (historial completo)' {
-        Invoke-Wsl "docker run --rm -v '$wslRepo:/repo' zricethezav/gitleaks:latest detect --source /repo --config /repo/.gitleaks.toml --no-banner --redact"
+        Invoke-Wsl "docker run --rm -v '${wslRepo}:/repo' zricethezav/gitleaks:latest detect --source /repo --config /repo/.gitleaks.toml --no-banner --redact"
     }
 }
 
