@@ -84,8 +84,10 @@ HomeServer/
 │   ├── caddy/
 │   └── homepage/
 ├── scripts/                    # Automatización (backup, restore, setup)
-│   ├── backup.ps1
-│   └── restore.ps1
+│   ├── backup.sh               # backup real (Linux/WSL) + wrapper backup.ps1
+│   ├── restore.sh              # restore real (Linux/WSL) + wrapper restore.ps1
+│   └── verify-backup.sh        # checksum, descifrado y restore de prueba
+├── deploy/systemd/             # service + timer de backup para la VPS
 ├── data/                       # Datos persistentes (gitignored)
 ├── backups/                    # Backups de datos (gitignored)
 ├── media/                      # Punto de montaje multimedia externo
@@ -99,7 +101,10 @@ HomeServer/
 │   ├── 05-Seguridad.md
 │   ├── 08-Guia-Server.md
 │   ├── 09-Auditoria.md
-│   └── 11-Guia-Oracle-Cloud.md
+│   ├── 11-Guia-Oracle-Cloud.md
+│   ├── 12-Monitoreo-Externo.md
+│   ├── api/openapi.yaml      # endpoints del addon y del panel
+│   └── runbooks/             # 7 procedimientos operativos
 ├── .github/                    # GitHub Actions (futuro)
 ├── .build/                     # Dockerfiles personalizados (build local)
 │   ├── stremio-unified/        #   addon unificado (Node/Express + Dockerfile)
@@ -107,6 +112,7 @@ HomeServer/
 ├── docker-compose.yml          # Thin wrapper → incluye compose/docker-compose.yml
 ├── .env.example                # Template de variables de entorno
 ├── .env.unified.example        # Template del addon unificado
+├── .env.backup.example         # Template de backups (age, restic, alertas)
 ├── .gitignore
 ├── Makefile                    # Comandos rápidos
 └── README.md
@@ -133,6 +139,8 @@ docker compose -f compose/docker-compose.yml up -d --build
 
 > Guía completa (arranque, URLs, tests, troubleshooting): [`docs/08-Guia-Server.md`](docs/08-Guia-Server.md).
 > Migración planificada a VPS gratuita: [`docs/11-Guia-Oracle-Cloud.md`](docs/11-Guia-Oracle-Cloud.md).
+> Backups y restauración: [`docs/04-Backups.md`](docs/04-Backups.md).
+> Monitoreo externo y runbooks: [`docs/12-Monitoreo-Externo.md`](docs/12-Monitoreo-Externo.md).
 
 ---
 
@@ -146,6 +154,17 @@ make ps        # estado de los servicios
 make backup    # respaldar datos
 make restore   # restaurar datos
 ```
+
+Backups (Linux/WSL; en Windows los `.ps1` delegan en WSL):
+
+```bash
+./scripts/backup.sh                 # unified + volúmenes + secretos (≈76 MB)
+./scripts/backup.sh --all-dbs       # incluye cachés de Comet/MediaFusion (≈1 GB)
+./scripts/verify-backup.sh --full   # checksum + restore de prueba
+./scripts/restore.sh --latest       # restaurar
+```
+
+> Guía completa: [`docs/04-Backups.md`](docs/04-Backups.md).
 
 Addon unificado (build y tests):
 

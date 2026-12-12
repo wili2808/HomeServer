@@ -930,14 +930,23 @@ subí `mem_limit` y `--max-old-space-size` en `compose/unified.yml`.
 powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\backup.ps1
 ```
 
-Genera `backups\homeserver-backup-<fecha>.tar.gz` con configs, `.env` y dumps de
-`catalog-db`, `mediafusion-db`, `comet-db` y `unified-db`.
+Genera `backups\homeserver-backup-<fecha>.tar.gz` (+ `.sha256`) con `unified-db`,
+Redis, volúmenes de AIOStreams/AIOMetadata, `.env`, `configs/` y certificados.
+Comet/MediaFusion se respaldan con `--all-dbs` (son cachés de varios GB).
+
+Verificar el último backup (checksum + restore de prueba en un Postgres temporal):
+
+```powershell
+wsl -e bash scripts/verify-backup.sh --latest --full
+```
 
 Restaurar el más reciente:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\restore.ps1
+powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\restore.ps1 --latest
 ```
+
+> Guía completa: [`docs/04-Backups.md`](04-Backups.md).
 
 ### 8.8 Config server-side (`configId` + AES-256-GCM)
 
@@ -1252,11 +1261,19 @@ wsl -u root bash -c "cd /mnt/d/HomeServer && docker compose -f compose/docker-co
 powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\backup.ps1
 ```
 
+### Verify
+
+```powershell
+wsl -e bash scripts/verify-backup.sh --latest --full
+```
+
 ### Restore
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\restore.ps1
+powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\restore.ps1 --latest
 ```
+
+> Detalle, cifrado age, restic y automatización: [`docs/04-Backups.md`](04-Backups.md).
 
 ### Limpieza de espacio
 

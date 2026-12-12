@@ -9,6 +9,7 @@ const { initializeDatabase, postgresPool } = await import('./db/postgres.js');
 const { connectRedis, redisClient } = await import('./db/redis.js');
 const { configStorageInfo } = await import('./db/config-store.js');
 const { intEnv } = await import('./lib/env.js');
+const { startHeartbeat } = await import('./jobs/heartbeat.js');
 
 const PORT = intEnv('PORT', 3334, { min: 0, max: 65_535 });
 // Permite publicar sólo en loopback cuando hay un proxy/túnel delante
@@ -87,7 +88,12 @@ async function start() {
     });
   }
 
-  return { server, httpsServer };
+  const heartbeat = startHeartbeat();
+  if (heartbeat.enabled) {
+    console.log(`[HEARTBEAT] cada ${Math.round(heartbeat.intervalMs / 1000)} s`);
+  }
+
+  return { server, httpsServer, heartbeat };
 }
 
 let shuttingDown = false;
@@ -104,6 +110,7 @@ async function shutdown(signal, servers) {
   timeout.unref();
 
   try {
+    servers?.heartbeat?.stop();
     await Promise.all([
       new Promise(resolve => servers?.server?.close(resolve)),
       new Promise(resolve => servers?.httpsServer?.close(resolve))

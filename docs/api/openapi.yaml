@@ -1,0 +1,606 @@
+openapi: 3.0.3
+info:
+  title: HomeServer Stremio Unified Addon
+  version: 0.3.0
+  description: |
+    Addon Stremio todo-en-uno de HomeServer: catálogos, metadata, streams y
+    acciones de Trakt. La configuración se guarda cifrada en `unified-db` y la
+    URL sólo lleva un `configId` de 128 bits.
+
+    Autenticación del panel: header `X-Configure-Token` o cookie HttpOnly
+    `configure_token` (obtenida abriendo `/configure?token=...`). Sin
+    `CONFIGURE_TOKEN` configurado, el panel queda abierto (sólo recomendado en
+    LAN).
+
+    Errores de config: `404` config inexistente/revocada, `410` expirada,
+    `503` error de almacenamiento.
+servers:
+  - url: http://localhost:3334
+    description: Desarrollo local
+  - url: https://{host}
+    description: Producción (Tailscale Funnel / dominio)
+    variables:
+      host:
+        default: stremio.example.com
+tags:
+  - name: Addon
+  - name: Config
+  - name: Auth
+  - name: Ops
+paths:
+  /manifest.json:
+    get:
+      tags: [Addon]
+      summary: Manifiesto público sin config
+      responses:
+        '200':
+          description: Manifiesto del addon
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Manifest'
+  /c/{configId}/manifest.json:
+    get:
+      tags: [Addon]
+      summary: Manifiesto de una configuración
+      parameters:
+        - $ref: '#/components/parameters/ConfigId'
+      responses:
+        '200':
+          description: Manifiesto con catálogos configurados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Manifest'
+        '404':
+          $ref: '#/components/responses/ConfigNotFound'
+        '410':
+          $ref: '#/components/responses/ConfigExpired'
+  /c/{configId}/catalog/{type}/{id}.json:
+    get:
+      tags: [Addon]
+      summary: Catálogo sin paginación
+      parameters:
+        - $ref: '#/components/parameters/ConfigId'
+        - $ref: '#/components/parameters/Type'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: trakt-trending
+      responses:
+        '200':
+          description: Lista de metas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metas:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MetaPreview'
+        '404':
+          $ref: '#/components/responses/ConfigNotFound'
+  /c/{configId}/catalog/{type}/{id}/{extra}.json:
+    get:
+      tags: [Addon]
+      summary: Catálogo con `extra` (skip, genre, search)
+      parameters:
+        - $ref: '#/components/parameters/ConfigId'
+        - $ref: '#/components/parameters/Type'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: extra
+          in: path
+          required: true
+          description: 'Segmento estilo Stremio, por ejemplo `skip=100` o `genre=action`'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista de metas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metas:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MetaPreview'
+        '404':
+          $ref: '#/components/responses/ConfigNotFound'
+  /c/{configId}/meta/{type}/{id}.json:
+    get:
+      tags: [Addon]
+      summary: Metadata enriquecida de una película o serie
+      parameters:
+        - $ref: '#/components/parameters/ConfigId'
+        - $ref: '#/components/parameters/Type'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: tt0133093
+      responses:
+        '200':
+          description: Objeto `meta` (puede ser `null`)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  meta:
+                    allOf:
+                      - $ref: '#/components/schemas/MetaPreview'
+                    nullable: true
+        '404':
+          $ref: '#/components/responses/ConfigNotFound'
+  /c/{configId}/stream/{type}/{id}.json:
+    get:
+      tags: [Addon]
+      summary: Streams de un título/episodio
+      parameters:
+        - $ref: '#/components/parameters/ConfigId'
+        - $ref: '#/components/parameters/Type'
+        - name: id
+          in: path
+          required: true
+          description: 'ID de Stremio, por ejemplo `tt0133093` o `tt0944947:1:1`'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista de streams (puede venir vacía si los backends fallan)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  streams:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Stream'
+        '404':
+          $ref: '#/components/responses/ConfigNotFound'
+  /c/{configId}/trakt-action:
+    get:
+      tags: [Addon]
+      summary: Ejecuta una acción de Trakt desde un enlace firmado
+      description: |
+        Enlace firmado con HMAC (`ACTION_SECRET`). Devuelve HTML de confirmación.
+        Rechaza firmas inválidas (403) y enlaces expirados (403).
+      parameters:
+        - $ref: '#/components/parameters/ConfigId'
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [watched, unwatched, rate, unrate]
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [movie, series]
+        - name: imdbId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: season
+          in: query
+          schema:
+            type: integer
+        - name: episode
+          in: query
+          schema:
+            type: integer
+        - name: rating
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+        - name: exp
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: sig
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Acción aplicada
+          content:
+            text/html:
+              schema:
+                type: string
+        '403':
+          description: Firma inválida o enlace expirado
+  /configure:
+    get:
+      tags: [Config]
+      summary: Página de configuración
+      parameters:
+        - name: token
+          in: query
+          required: false
+          description: Primer acceso; se guarda como cookie HttpOnly
+          schema:
+            type: string
+      responses:
+        '200':
+          description: HTML del panel
+          content:
+            text/html:
+              schema:
+                type: string
+        '401':
+          description: Token requerido o inválido
+  /api/server-info:
+    get:
+      tags: [Config]
+      summary: Estado no sensible del servidor
+      security:
+        - ConfigureToken: []
+      responses:
+        '200':
+          description: Versión, storage y flags de seguridad
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version:
+                    type: string
+                  storage:
+                    type: object
+                  configureToken:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/config:
+    post:
+      tags: [Config]
+      summary: Crea una configuración cifrada
+      security:
+        - ConfigureToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [config]
+              properties:
+                config:
+                  $ref: '#/components/schemas/Config'
+                ttlDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 3650
+      responses:
+        '201':
+          description: Config creada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configId:
+                    type: string
+                    pattern: '^[0-9a-f]{32}$'
+                  expiresAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+        '400':
+          description: Config inválida
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/config/{configId}:
+    parameters:
+      - $ref: '#/components/parameters/ConfigId'
+    get:
+      tags: [Config]
+      summary: Lee y descifra una configuración
+      security:
+        - ConfigureToken: []
+      responses:
+        '200':
+          description: Config descifrada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configId:
+                    type: string
+                  config:
+                    $ref: '#/components/schemas/Config'
+                  expiresAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ConfigNotFound'
+    patch:
+      tags: [Config]
+      summary: Actualiza y re-cifra una configuración
+      security:
+        - ConfigureToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                config:
+                  $ref: '#/components/schemas/Config'
+                ttlDays:
+                  type: integer
+      responses:
+        '200':
+          description: Config actualizada
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ConfigNotFound'
+    delete:
+      tags: [Config]
+      summary: Revoca una configuración (soft delete)
+      security:
+        - ConfigureToken: []
+      responses:
+        '200':
+          description: Config revocada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configId:
+                    type: string
+                  revoked:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ConfigNotFound'
+  /auth/trakt/status:
+    get:
+      tags: [Auth]
+      summary: Estado de la conexión con Trakt
+      responses:
+        '200':
+          description: Conectado o no, y username
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  connected:
+                    type: boolean
+                  username:
+                    type: string
+                    nullable: true
+  /auth/trakt/device/start:
+    post:
+      tags: [Auth]
+      summary: Inicia Device Code Flow de Trakt
+      responses:
+        '200':
+          description: Código de usuario y URL de activación
+  /auth/trakt/device/poll:
+    get:
+      tags: [Auth]
+      summary: Consulta el estado del Device Code Flow
+      parameters:
+        - name: device_code
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Pendiente, autorizado o error
+  /health/live:
+    get:
+      tags: [Ops]
+      summary: Liveness (proceso vivo)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+  /health/ready:
+    get:
+      tags: [Ops]
+      summary: Readiness (DB/Redis/backends)
+      responses:
+        '200':
+          description: Todo listo
+        '503':
+          description: Alguna dependencia no está lista
+components:
+  securitySchemes:
+    ConfigureToken:
+      type: apiKey
+      in: header
+      name: X-Configure-Token
+  parameters:
+    ConfigId:
+      name: configId
+      in: path
+      required: true
+      description: 128 bits en hex (32 caracteres)
+      schema:
+        type: string
+        pattern: '^[0-9a-f]{32}$'
+    Type:
+      name: type
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [movie, series]
+  responses:
+    Unauthorized:
+      description: Token de configuración requerido o inválido
+    ConfigNotFound:
+      description: Config inexistente o revocada
+    ConfigExpired:
+      description: Config expirada
+  schemas:
+    Manifest:
+      type: object
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        resources:
+          type: array
+          items:
+            type: string
+        types:
+          type: array
+          items:
+            type: string
+        catalogs:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+              id:
+                type: string
+              name:
+                type: string
+        behaviorHints:
+          type: object
+    MetaPreview:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        name:
+          type: string
+        poster:
+          type: string
+          nullable: true
+        background:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        releaseInfo:
+          type: string
+          nullable: true
+        imdbRating:
+          type: string
+          nullable: true
+    Stream:
+      type: object
+      properties:
+        name:
+          type: string
+        title:
+          type: string
+        url:
+          type: string
+          nullable: true
+        infoHash:
+          type: string
+          nullable: true
+        behaviorHints:
+          type: object
+        sources:
+          type: array
+          items:
+            type: string
+    Config:
+      type: object
+      description: Config validada por Zod; los campos desconocidos se descartan.
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_at:
+          oneOf:
+            - type: number
+            - type: string
+        clientId:
+          type: string
+        client_id:
+          type: string
+        tmdbKey:
+          type: string
+        rpdbKey:
+          type: string
+        fanartKey:
+          type: string
+        language:
+          type: string
+          example: es
+        aiostreamsConfig:
+          type: string
+        aiostreamsB64:
+          type: string
+        cometUrl:
+          type: string
+        mediafusionUrl:
+          type: string
+        useComet:
+          type: boolean
+        useMediafusion:
+          type: boolean
+        catalogs:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+        streamOrder:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+        enableRatings:
+          type: boolean
+        showCurrentRating:
+          type: boolean
+        enableRemoveRating:
+          type: boolean
+        autoMarkPlayed:
+          type: boolean
+        keepLatestWatched:
+          type: boolean

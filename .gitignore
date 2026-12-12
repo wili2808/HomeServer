@@ -4,7 +4,10 @@
 .env.prod
 .env.production
 .env.unified
+.env.backup
 *.restore
+configs.restore/
+data/**/*.restore/
 
 # Pero NO ignorar .env.example
 !.env.example

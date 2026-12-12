@@ -10,9 +10,9 @@
 | Métrica | Valor Actual | Target | Tendencia |
 |---------|--------------|--------|-----------|
 | **Fase Actual** | A — Sanear | A completa Semana 2 | 🟡 En progreso |
-| **Features Completadas** | 6 / 17 (F01, F02, F03, F04, F05, F06) | 17 | 🟡 |
-| **Tests Totales** | **192** | 270+ | 📈 +99 (F03+F04+F06) |
-| **Coverage Global** | 70.5% lines | ≥ 80% | 📈 |
+| **Features Completadas** | 9 / 17 (F01, F02, F03, F04, F05, F06, F09, F10, F17) | 17 | 🟡 |
+| **Tests Totales** | **206** (202 passed, 4 skipped) | 270+ | 📈 +113 |
+| **Coverage Global** | 70.9% lines | ≥ 80% | 📈 |
 | **Security Gates** | 3/6 Pass (gitleaks, Trivy, SEC-01) | 6/6 Pass | 🟡 |
 | **CI/CD Pipeline** | Completo (GHCR bloqueado por billing) | Completo + Release | 🟡 |
 | **Deploy Status** | Local LAN only (guía Oracle lista) | Oracle VPS + Tailscale Funnel | 🟡 |
@@ -34,6 +34,9 @@
 | 2026-12-11 | F03 | ✅ **COMPLETADO** - configId 128 bits + AES-256-GCM en PostgreSQL dedicado (`unified-db`); API `/api/config`; rutas `/c/:id`; legacy con `Deprecation`; `/configure` guarda en servidor; migrador `npm run migrate:config`; 22 tests nuevos (177 total, 68.5% lines) | Sin tarjeta para destrabar billing de GitHub Actions (no afecta F03) | Fallback en memoria sólo para tests; en producción se exige Postgres. Caché de lectura 60 s + invalidación por `cfg_<id>_*` | Validar en Stremio con el enlace nuevo; seguir con **F04 (security-hardening)** |
 | 2026-12-12 | F04 | ✅ **COMPLETADO** - `/api` limitado a 120 req/min; `/refresh` y `/exchange` sólo con credenciales del servidor y errores genéricos; `/diagnose` y `/setup` protegidos; SSRF bloqueado salvo override explícito; JSON inválido 400 y payload grande 413; 15 tests nuevos (192 total, 70.5% lines) | Billing de GitHub sigue bloqueado (se usa `scripts/ci-local.ps1`) | TTL de acciones en 7 días (no 10 min) por caché de Stremio; sigue firmado y atado a la config | Renovar cert `local-ip.co` antes del 22/12; seguir con **F07 (Tailscale)** |
 | 2026-12-12 | Oracle (plan) | ✅ **GUÍA CREADA** - `docs/11-Guia-Oracle-Cloud.md`: cuenta/región São Paulo, `VM.Standard.A1.Flex` 2 OCPU/12 GB, Ubuntu 24.04 ARM, Docker, migración de `unified-db` + volúmenes, Tailscale Funnel, alternativa Caddy + `sslip.io`, backups, rollback y troubleshooting | Falta tarjeta para verificar Oracle; capacidad ARM no garantizada; cuenta GitHub sigue bloqueada | Funnel como HTTPS inicial sin dominio; stack mínimo `compose/vps.yml` (sin Caddy para evitar conflicto en 443); preservar `CONFIG_ENCRYPTION_KEY` + dump de `unified-db` | Ejecutar cuando el usuario tenga la tarjeta; antes, cerrar features pendientes |
+| 2026-12-12 | F09 | ✅ **COMPLETADO** - `backup.sh`/`restore.sh`/`verify-backup.sh` + wrappers `.ps1`: dumps PG, Redis BGSAVE, volúmenes AIOStreams/AIOMetadata, envs/certs, checksum SHA256, cifrado age, retención 30 días, restic remoto, alertas Telegram, systemd timer y restore `--dry-run` | `age`/`restic` no están instalados por defecto; se documentó la instalación | Excluir por defecto Comet/MediaFusion (6.5 GB + 1 GB de caché); backup lean medido: **76 MB en 19 s**; `--all-dbs` para incluirlas | Probar restore en la VPS al migrar; configurar B2/age |
+| 2026-12-12 | F10 | ✅ **COMPLETADO** - heartbeat externo `HEALTHCHECKS_PING_URL` cada 5 min (sin solape, no tumba el proceso), 6 tests nuevos, guía de Healthchecks.io/Telegram, SLO/SLI y runbooks `addon-down`/`high-latency` | Falta crear la cuenta Healthchecks.io y configurar el ping real | El check HTTP externo + heartbeat cubren caída de VPS y proceso colgado; Uptime Kuma queda como dashboard interno | Configurar el ping al desplegar; probar `docker stop` y alerta |
+| 2026-12-12 | F17 | ✅ **COMPLETADO** - 7 runbooks (addon-down, high-latency, trakt-rate-limit, cert-expiry, backup-restore, config-revocation, secret-rotation), OpenAPI 3.0 (`docs/api/openapi.yaml`, 16 paths), `docs/02-Arquitectura.md` reescrita y rotación de `CONFIG_ENCRYPTION_KEY` (`rotate-config-key.js` + 4 tests) | Nada | Los runbooks cubren los incidentes reales del stack; la rotación re-cifra sin cambiar los `configId` | Usar los runbooks al migrar y en la primera caída real |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
 | 2026-12-14 | | | | | |
@@ -78,10 +81,11 @@
 
 | Feature | Estado | Rama | PR | CI | Tests | Docs | Done |
 |---------|--------|------|----|----|-------|------|------|
-| **F07: tailscale-deploy** | ⬜ Not Started | — | — | — | Manual | Guía Server | ☐ |
-| **F08: cloudflare-tunnel** | ⬜ Not Started | — | — | — | Manual | Guía Server | ☐ |
-| **F09: automated-backups** | ⬜ Not Started | — | — | — | Restore test | Backups.md | ☐ |
-| **F10: external-monitoring** | ⬜ Not Started | — | — | — | Heartbeat test | Runbooks | ☐ |
+| **F07: tailscale-deploy** | 🔀 Cubierta por migración Oracle (Tailscale Funnel) | — | — | — | Manual | `11-Guia-Oracle-Cloud.md` | ☑ |
+| **F08: cloudflare-tunnel** | 🔀 No se ejecuta: el destino es Oracle + Funnel; Cloudflare queda para cuando haya dominio | — | — | — | Manual | `11-Guia-Oracle-Cloud.md` | ☑ |
+| **F09: automated-backups** | ✅ **DONE** | `master` | push | backups verificados (76 MB, restore full OK) | Restore test + checksum | `04-Backups.md` | ☑ |
+| **F10: external-monitoring** | ✅ **DONE** (código/docs; falta cuenta externa) | `master` | push | 6 tests nuevos | Heartbeat test | `12-Monitoreo-Externo.md` + runbooks | ☑ |
+| **F17: runbooks-docs** | ✅ **DONE** | `master` | push | 7 runbooks + OpenAPI + arquitectura | OpenAPI/YAML válido | `runbooks/`, `api/openapi.yaml` | ☑ |
 
 ### FASE C — PRODUCTO
 
@@ -118,7 +122,7 @@
 | 1 (12-18 Dic) | F01, F02 | 2 | 0 (93 existentes) | — | 0 | 1 (Comet DB) |
 | 2 (19-25 Dic) | F03, F04, F06 | 3 (F03, F04, F06) | 99 | +7 pp | 0 | 1 (CI billing) |
 | 3 (26 Dic-1 Ene) | F05, F07/F08 | 1 (F05) | 0 | 63.5% | 0 | 0 |
-| 4 (2-8 Ene) | F09, F10 | 0 | 0 | 0% | 0 | 0 |
+| 4 (2-8 Ene) | F09, F10, F17 | **3 (F09, F10, F17)** | 10 | +0.4 pp (70.9%) | 0 | 0 |
 
 ---
 
@@ -128,7 +132,7 @@
 |-----------|--------|---------|------------|-------------|-----|
 | **1** | **Usuario:** abrir ticket en GitHub Support por el bloqueo de billing (sin tarjeta) y relanzar el `CI`; mientras tanto usar `scripts/ci-local.ps1` | F05 | 10 min | Usuario | Hoy |
 | **2** | Renovar el certificado `local-ip.co` antes del **22/12** o desplegar **F07 (Tailscale)** con cert automático | F07 | 30 min | Usuario | Antes del 22/12 |
-| **3** | Cerrar features pendientes de Fase B (F09 backups, F10 monitoreo); luego ejecutar la **migración Oracle** con `docs/11-Guia-Oracle-Cloud.md` cuando esté la tarjeta | F09/F10/Oracle | 8-12 h | — | Próximo |
+| **3** | Configurar en producción el backup remoto (age + B2) y el check externo (Healthchecks.io); luego ejecutar la **migración Oracle** con `docs/11-Guia-Oracle-Cloud.md` cuando esté la tarjeta | F09/F10/Oracle | 2-4 h | — | Próximo |
 
 ---
 
@@ -141,6 +145,8 @@
 | ADR-003 | 2026-11-19 | Tailscale Serve para HTTPS LAN (Fase B) | 0 €, privado, TLS auto | Cloudflare Tunnel (cuesta), Caddy + ACME (complejo) |
 | ADR-004 | 2026-11-19 | Node 22 Alpine non-root Dockerfile | Node 18 EOL, seguridad | Node 20, distroless |
 | ADR-005 | 2026-11-19 | Testcontainers para integration tests | Realismo, aislamiento | Mocks-only, Docker Compose en CI |
+| ADR-006 | 2026-12-12 | Migrar el stack completo a Oracle Always Free + Tailscale Funnel | PC 24/7, cert local vence 22/12, costo $0 | Cloudflare Tunnel (requiere dominio), VPS x86 paga, seguir en la PC |
+| ADR-007 | 2026-12-12 | Backups diarios sin Comet/MediaFusion DB por defecto | Son cachés de 6.5 GB/1 GB reconstruibles; el backup lean baja a 76 MB | Respaldar todo (1 GB/día), sólo unified (perder historial de caché) |
 
 ---
 
@@ -153,8 +159,8 @@
 | **M3: Config Server-Side** | 2026-12-20 | F03 Done (configId, encrypt, legacy, revoke, tests) | ✅ (2026-12-11) |
 | **M4: CI/CD Completo** | 2026-12-22 | F05+F06 Done (pipeline verde, contract tests, sbom, sign) | 🟡 (F05+F06 done; falta 1er run + cosign) |
 | **M5: Fase A Completa** | 2026-12-23 | **Todos M1-M4 + Quality Gates A1-A10 Pass** | ⬜ |
-| **M6: Addon 24/7 (Tailscale)** | 2026-01-05 | F07 Done (HTTPS válido, TV instala, monitoring) | ⬜ |
-| **M7: Backups + Monitoring** | 2026-01-10 | F09+F10 Done (restore probado, alertas funcionando) | ⬜ |
+| **M6: Addon 24/7 (Tailscale)** | 2026-01-05 | F07 Done (HTTPS válido, TV instala, monitoring) | 🔀 Se cumple al migrar a Oracle con Tailscale Funnel |
+| **M7: Backups + Monitoring** | 2026-01-10 | F09+F10 Done (restore probado, alertas funcionando) | 🟡 (F09+F10 código/docs OK; falta cuenta externa y B2) |
 | **M8: Fase B Completa** | 2026-01-12 | **M5+M6+M7 + Quality Gates B1-B5 Pass** | ⬜ |
 | **M9: GA v1.0.0** | 2026-02-15 | **Fase C completa + Quality Gates C1-C7 Pass** | ⬜ |
 
@@ -206,3 +212,5 @@
 | Auditoría 2026-11-19 | `docs/10-Auditoria-2026-11-19.md` |
 | Guía Operativa | `docs/08-Guia-Server.md` |
 | Migración Oracle Cloud | `docs/11-Guia-Oracle-Cloud.md` |
+| Monitoreo externo | `docs/12-Monitoreo-Externo.md` |
+| Runbooks | `docs/runbooks/` |

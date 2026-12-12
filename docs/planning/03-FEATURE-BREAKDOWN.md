@@ -430,22 +430,22 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 **Base:** `scripts/backup.ps1`, `scripts/restore.ps1` existentes (auditoría Sesión 9), completar y automatizar
 
 #### Checklist
-- [ ] **Backup Script (`scripts/backup.ps1`):**
-  - Dump PostgreSQL: `pg_dump` para `comet`, `mediafusion`, `unified` (si existe)
-  - Dump Redis: `redis-cli --rdb` o `BGSAVE` + copy
-  - Backup `.env`, `.env.unified`, `compose/.env` (cifrados con age/gpg)
-  - Backup `data/unified/certs/` (cifrado)
-  - Output: `backups/backup-<timestamp>.tar.gz.age`
-  - Retención: mantener últimos 30 días, 12 semanales, 12 mensuales
-- [ ] **Restore Script (`scripts/restore.ps1`):**
-  - Desencriptar → extraer → restaurar PG (`psql`), Redis (`redis-cli --pipe`), archivos
+- [x] **Backup Script (`scripts/backup.sh` + wrapper `.ps1`):**
+  - Dump PostgreSQL: `unified` siempre; `comet`/`mediafusion` con `--all-dbs`
+  - Dump Redis: `redis-cli BGSAVE` + copia de `dump.rdb`
+  - Backup `.env`, `.env.unified`, `compose/.env`, `configs/`, compose YAML
+  - Backup `data/unified/certs/` y volúmenes AIOStreams/AIOMetadata
+  - Output: `backups/homeserver-backup-<timestamp>.tar.gz[.age]` + `.sha256`
+  - Retención local: 30 días (`BACKUP_RETENTION_DAYS`)
+- [x] **Restore Script (`scripts/restore.sh` + wrapper `.ps1`):**
+  - Desencriptar → extraer → restaurar PG (`psql`), Redis (`dump.rdb`), volúmenes
   - Validar integridad: checksum SHA256
-  - Dry-run mode: `--dry-run` lista qué se restauraría
-- [ ] **Cifrado:** `age` (moderno, simple) con clave en `BACKUP_ENCRYPTION_KEY` (env var, no en repo)
-- [ ] **Destino:** Local + remoto (Backblaze B2 / S3 / Rclone) via `restic` o `rclone`
-- [ ] **Automatización:** Task Scheduler (Windows) o systemd timer (Linux/VPS) → daily 03:00
-- [ ] **Verificación:** Script `scripts/verify-backup.ps1` → test restore mensual automático
-- [ ] **Alertas:** Fallo backup → Telegram/Email via webhook
+  - Dry-run mode: `--dry-run` y `--list`
+- [x] **Cifrado:** `age` con `BACKUP_AGE_RECIPIENT` / `BACKUP_AGE_IDENTITY_FILE` (no en repo)
+- [x] **Destino:** Local + remoto con `restic` (B2/S3/ruta local)
+- [x] **Automatización:** Task Scheduler (Windows) o systemd timer (`deploy/systemd/`) → daily 03:00
+- [x] **Verificación:** `scripts/verify-backup.sh` → checksum + decrypt + restore real (`--full`)
+- [x] **Alertas:** fallo/éxito → Telegram (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`)
 
 #### Criterios de Aceptación
 - `scripts/backup.ps1` ejecuta sin errores → genera `.tar.gz.age` válido
@@ -463,8 +463,24 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 - `scripts/restore.ps1` (completar)
 - `scripts/verify-backup.ps1` (nuevo)
 - `scripts/backup-restore-test.ps1` (nuevo, para CI/staging)
-- `.env.example` (añadir `BACKUP_ENCRYPTION_KEY`, `B2_BUCKET`, `B2_KEY_ID`, `B2_APP_KEY`)
-- `docs/04-Backups.md` (actualizar con procedimiento real)
+- `.env.backup.example` (nuevo; reemplaza las variables sueltas en `.env.example`)
+- `docs/04-Backups.md` (procedimiento real)
+
+#### 📝 Registro de Ejecución — 2026-12-12
+
+| Validación | Resultado |
+|------------|-----------|
+| `backup.sh` (lean) | ✅ **76 MB en 19 s**; unified + Redis + volúmenes + envs/certs |
+| `backup.sh --all-dbs` | ✅ incluye Comet/MediaFusion (medido: ~1 GB comprimido) |
+| Cifrado age | ✅ `.tar.gz.age` generado y descifrado con la clave privada |
+| `verify-backup.sh --full` | ✅ restauró `unified.sql` en Postgres temporal (`user_configs=2`) |
+| `restore.sh --dry-run` | ✅ lista contenido y manifest sin tocar nada |
+| Retención | ✅ 30 días local + restic 7/4/6 |
+| Automatización | ✅ systemd service/timer + instrucciones Task Scheduler |
+| Alertas | ✅ Telegram en fallo; éxito opt-in |
+
+**Decisión:** excluir Comet/MediaFusion DB por defecto. Son cachés de 6.5 GB y
+1 GB que se repueblan solas; el backup diario baja de ~1 GB a 76 MB.
 
 ---
 
@@ -473,16 +489,16 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 **Objetivo:** Monitoreo externo (fuera del host) + alertas
 
 #### Checklist
-- [ ] **Uptime Kuma Externo:** Healthchecks.io (gratis 20 checks) o UptimeRobot / Better Uptime
-- [ ] Checks HTTP cada 60s:
-  - `https://<host>.<tailnet>.ts.net/health/ready` (o dominio Cloudflare)
-  - `https://<host>.<tailnet>.ts.net/health/live`
-  - `https://<host>.<tailnet>.ts.net/c/{configId}/manifest.json` (con config de prueba)
-- [ ] **Alertas:** Telegram bot + webhook Healthchecks.io → notificación < 2 min
-- [ ] **Heartbeat:** `stremio-unified` envía heartbeat a Healthchecks.io cada 5 min (job interno)
-- [ ] **Dashboard:** Uptime Kuma interno (ya existe) + externo sincronizado
-- [ ] **SLO/SLI:** Definir availability target (99.9%), latency p99 < 2s
-- [ ] **Runbook:** `docs/runbooks/addon-down.md`, `docs/runbooks/high-latency.md`
+- [x] **Uptime Kuma Externo:** guía para Healthchecks.io (gratis 20 checks) / UptimeRobot
+- [x] Checks HTTP cada 60s documentados:
+  - `https://<host>/health/ready`
+  - `https://<host>/health/live`
+  - `https://<host>/c/{configId}/manifest.json` (con config de prueba)
+- [x] **Alertas:** Telegram bot + webhook Healthchecks.io documentado (< 2 min)
+- [x] **Heartbeat:** `src/jobs/heartbeat.js` envía ping cada 5 min (`HEALTHCHECKS_PING_URL`)
+- [x] **Dashboard:** Uptime Kuma interno + externo
+- [x] **SLO/SLI:** 99.5% availability, p95 stream < 2 s, error rate < 1%
+- [x] **Runbook:** `docs/runbooks/addon-down.md`, `docs/runbooks/high-latency.md`
 
 #### Criterios de Aceptación
 - Caída addon → alerta Telegram en < 2 min
@@ -718,7 +734,7 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 **Objetivo:** Documentación operativa completa para producción
 
 #### Checklist
-- [ ] **Runbooks (`docs/runbooks/`):**
+- [x] **Runbooks (`docs/runbooks/`):**
   - `addon-down.md`: diagnóstico healthcheck, logs, restart, rollback
   - `high-latency.md`: identificar fuente (Trakt/TMDB/backends), cache, circuit breaker
   - `trakt-rate-limit.md`: backoff, cache negativo, reducir concurrencia
@@ -726,9 +742,19 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
   - `backup-restore.md`: procedimiento restore punto en el tiempo
   - `config-revocation.md`: revocar dispositivo comprometido
   - `secret-rotation.md`: rotar keys sin downtime
-- [ ] **API Docs:** OpenAPI 3.0 spec en `docs/api/openapi.yaml` (endpoints internos + addon)
-- [ ] **Arquitectura Actualizada:** `docs/02-Arquitectura.md` con addon unificado, config server-side, despliegue
-- [ ] **Troubleshooting:** `docs/08-Guia-Server.md` actualizado con Fase A/B/C cambios
+- [x] **API Docs:** OpenAPI 3.0 spec en `docs/api/openapi.yaml` (endpoints internos + addon)
+- [x] **Arquitectura Actualizada:** `docs/02-Arquitectura.md` con addon unificado, config server-side, despliegue
+- [x] **Troubleshooting:** `docs/08-Guia-Server.md` actualizado con Fase A/B/C cambios
+
+#### 📝 Registro de Ejecución — 2026-12-12
+
+| Validación | Resultado |
+|------------|-----------|
+| Runbooks | ✅ 7 runbooks + índice en `docs/runbooks/` |
+| OpenAPI | ✅ `docs/api/openapi.yaml` parsea (16 paths, 4 schemas) |
+| Arquitectura | ✅ reescrita con topología PC/VPS, config server-side y observabilidad |
+| Rotación de clave | ✅ `src/lib/reencrypt.js` + `scripts/rotate-config-key.js` (dry-run y transacción) |
+| Tests | ✅ 4 tests nuevos de re-cifrado |
 
 #### Criterios de Aceptación
 - Runbooks seguibles por otro dev (paso a paso, comandos exactos)

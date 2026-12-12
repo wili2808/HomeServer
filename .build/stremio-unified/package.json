@@ -13,7 +13,8 @@
     "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
     "lint": "eslint src/ tests/ scripts/",
     "format": "prettier --write src/ tests/ scripts/",
-    "migrate:config": "node scripts/migrate-config.js"
+    "migrate:config": "node scripts/migrate-config.js",
+    "rotate:config-key": "node scripts/rotate-config-key.js"
   },
   "dependencies": {
     "compression": "^1.8.2",

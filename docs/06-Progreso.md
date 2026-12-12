@@ -776,3 +776,69 @@ metadata y streams (AIOStreams + fallbacks) funcionando en PC y TV.
 - Fase 3: config server-side con `configId` cifrado y revocación
   (elimina los tokens de la URL), tokens fuera de `localStorage` y CSP sin
   `'unsafe-inline'`. Es bloqueante sólo si el addon se expone fuera de la LAN.
+
+---
+
+## 2026-12-12 — Sesión 16: F09 backups automáticos + F10 monitoreo externo
+
+### Contexto
+
+Antes de migrar a la VPS Oracle hacía falta que los datos fueran recuperables y
+que una caída se detectara desde afuera. Se completaron **F09** y **F10**, y se
+dejó documentada la migración (`docs/11-Guia-Oracle-Cloud.md`).
+
+### F09 — Backups
+
+| Archivo | Cambio |
+|---|---|
+| `scripts/backup.sh` | Backup real para Linux/WSL: `unified-db`, Redis (BGSAVE), volúmenes AIOStreams/AIOMetadata, `.env*`, `configs/`, compose y certs; checksum SHA256, cifrado `age`, retención, restic y alertas Telegram |
+| `scripts/restore.sh` | Verifica checksum, descifra, restaura PG/Redis/volúmenes y deja los entornos como `*.restore`; `--dry-run` y `--list` |
+| `scripts/verify-backup.sh` | Checksum + descifrado + contenido mínimo; `--full` restaura `unified.sql` en un Postgres temporal |
+| `scripts/backup.ps1` / `scripts/restore.ps1` | Ahora son wrappers que delegan en WSL |
+| `.env.backup.example` | Template de `BACKUP_*`, age, restic/B2 y Telegram |
+| `deploy/systemd/` | `homeserver-backup.service` + `.timer` diario 03:00 |
+| `docs/04-Backups.md` | Guía completa reescrita |
+
+Decisión: **no** respaldar Comet/MediaFusion por defecto (son cachés de ~6.5 GB
+y ~1 GB que se repueblan). El backup lean pesa **76 MB y tarda ~19 s**; con
+`--all-dbs` sube a ~1 GB.
+
+### F10 — Monitoreo externo
+
+| Archivo | Cambio |
+|---|---|
+| `src/jobs/heartbeat.js` | Ping a Healthchecks.io cada 5 min, sin solape, con timeout y sin tumbar el proceso |
+| `src/index.js` | Arranca/detiene el heartbeat junto con los servidores |
+| `tests/heartbeat.test.js` | 6 tests: deshabilitado, 2xx, error HTTP, error de red, no solape, start/stop |
+| `docs/12-Monitoreo-Externo.md` | Healthchecks.io + Telegram, SLO/SLI, pruebas y checklist |
+| `docs/runbooks/` | `addon-down.md` y `high-latency.md` |
+
+### Validación
+
+- `npm test`: **198 tests en 25 suites** (4 skipped); coverage 70.8% líneas.
+- `npm run lint`: limpio.
+- Backup real verificado: `verify-backup.sh --latest --full` → `user_configs=2`.
+- Cifrado `age` probado de punta a punta (backup → verify con `--full`).
+
+### F17 — Runbooks y documentación operativa
+
+| Archivo | Cambio |
+|---|---|
+| `docs/runbooks/` | 7 runbooks (addon-down, high-latency, trakt-rate-limit, cert-expiry, backup-restore, config-revocation, secret-rotation) + índice |
+| `docs/api/openapi.yaml` | OpenAPI 3.0 con 16 paths del addon y del panel |
+| `docs/02-Arquitectura.md` | Reescrita: topología PC y VPS, config server-side, persistencia y puertos |
+| `src/lib/reencrypt.js` + `scripts/rotate-config-key.js` | Rotación de `CONFIG_ENCRYPTION_KEY` re-cifrando sin cambiar los `configId` (dry-run + transacción) |
+| `tests/reencrypt.test.js` | 4 tests de re-cifrado |
+
+### Validación
+
+- `npm test`: **202 passed + 4 skipped** (206 total); coverage 70.9% líneas.
+- `npm run lint`: limpio.
+- OpenAPI parseado (16 paths, 4 schemas).
+
+### Pendiente
+
+- Configurar en producción el ping real de Healthchecks.io y el backup remoto
+  (age + B2).
+- Migración Oracle bloqueada hasta obtener la tarjeta; ver
+  `docs/11-Guia-Oracle-Cloud.md`.

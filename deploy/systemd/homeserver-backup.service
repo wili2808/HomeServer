@@ -1,0 +1,17 @@
+[Unit]
+Description=HomeServer backup (PostgreSQL, Redis, volumes y configuración)
+Documentation=file:///home/ubuntu/homeserver/docs/04-Backups.md
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=docker
+WorkingDirectory=%h/homeserver
+EnvironmentFile=-%h/homeserver/.env.backup
+ExecStart=/usr/bin/bash %h/homeserver/scripts/backup.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min
