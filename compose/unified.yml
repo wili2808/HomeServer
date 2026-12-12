@@ -6,6 +6,34 @@
 # por nombre de servicio (no por localhost).
 
 services:
+  # PostgreSQL propio del addon: guarda las configs cifradas (F03) y, a futuro,
+  # tokens/historial. Sin publicar puertos: sólo accesible en la red `homeserver`.
+  unified-db:
+    image: postgres:17-alpine
+    container_name: unified-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: unified
+      POSTGRES_PASSWORD: ${UNIFIED_DB_PASSWORD:?define UNIFIED_DB_PASSWORD en compose/.env}
+      POSTGRES_DB: unified
+    volumes:
+      - unified-db-data:/var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    mem_reservation: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unified -d unified"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   stremio-unified:
     build:
       context: ../.build/stremio-unified
@@ -21,6 +49,9 @@ services:
       - path: ../.env.unified
         required: false
     environment:
+      # Persistencia de configs cifradas (F03). La contraseña se interpola
+      # desde compose/.env; el resto de la URL queda acá.
+      DATABASE_URL: postgresql://unified:${UNIFIED_DB_PASSWORD:?define UNIFIED_DB_PASSWORD en compose/.env}@unified-db:5432/unified
       NODE_ENV: production
       PORT: 3334
       # Con mem_limit=512m, V8 debe recolectar antes de chocar con el cgroup.
@@ -36,6 +67,9 @@ services:
       AIOSTREAMS_URL: http://aiostreams:3000
       COMET_URL: http://comet:8000
       MEDIAFUSION_URL: http://mediafusion:8000
+    depends_on:
+      unified-db:
+        condition: service_healthy
     ports:
       - "3334:3334"
       - "3443:3443"
@@ -69,6 +103,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  unified-db-data:
 
 networks:
   default:

@@ -10,9 +10,16 @@ import {
   fetchWatchedMovieIds
 } from '../api/trakt.js';
 import { getMovieByTmdbId, getSeriesByTmdbId, mapLimit } from '../api/tmdb.js';
-import { parseConfig, hashToken } from '../config.js';
+import { hashToken } from '../config.js';
 import { getCached } from '../middleware/cache.js';
 import { intEnv } from '../lib/env.js';
+import {
+  resolveRequestConfig,
+  applyLegacyDeprecation,
+  configCacheIdentity,
+  configErrorBody,
+  configErrorStatus
+} from '../lib/config-resolver.js';
 
 const router = Router();
 
@@ -102,12 +109,19 @@ function buildFetchers(clientId) {
   };
 }
 
-router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => {
+const CATALOG_PATH = '/catalog/:type/:id/:extra?.json';
+
+router.get([
+  `/c/:configId${CATALOG_PATH}`,
+  `/:configParam?${CATALOG_PATH}`
+], async (req, res) => {
   const { id: rawId, extra } = req.params;
-  const { config, error } = parseConfig(req.params.configParam);
-  if (error) {
-    return res.status(400).json({ error: 'Invalid configuration' });
+  const resolved = await resolveRequestConfig(req);
+  if (resolved.error) {
+    return res.status(configErrorStatus(resolved.error)).json(configErrorBody(resolved.error));
   }
+  const { config } = resolved;
+  if (resolved.legacy) applyLegacyDeprecation(res, resolved.raw);
 
   const { skip } = parseExtra(extra);
   const clientId = resolveClientId(config);
@@ -131,6 +145,7 @@ router.get('/:configParam?/catalog/:type/:id/:extra?.json', async (req, res) => 
   // La clave no incluye `streamOrder` ni los catálogos elegidos: no afectan
   // la respuesta de este catálogo. El token sí, porque cambia los ✔️.
   const cacheKey = [
+    `cfg_${configCacheIdentity(resolved)}`,
     'catalog',
     hashToken(config.access_token || 'anon'),
     rawId,

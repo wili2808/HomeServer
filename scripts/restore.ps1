@@ -119,6 +119,7 @@ Write-Host "[2/3] Restaurando PostgreSQL..." -ForegroundColor Yellow
 Restore-DockerDump -FilePath "$extractedPath\catalog-db.sql" -Container "catalog-db" -User "trakt" -Database "trakt_catalog"
 Restore-DockerDump -FilePath "$extractedPath\mediafusion-db.sql" -Container "mediafusion-db" -User "mediafusion" -Database "mediafusion"
 Restore-DockerDump -FilePath "$extractedPath\comet-db.sql" -Container "comet-db" -User "comet" -Database "comet"
+Restore-DockerDump -FilePath "$extractedPath\unified-db.sql" -Container "unified-db" -User "unified" -Database "unified"
 
 # Limpiar
 Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue

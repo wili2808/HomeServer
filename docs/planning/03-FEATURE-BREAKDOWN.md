@@ -134,20 +134,20 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 **Objetivo:** Config via `configId` aleatorio (128 bits) en URL, config cifrada AES-256-GCM en PostgreSQL/Redis. Elimina secretos de la URL.
 
 #### Checklist
-- [ ] **Esquema BD:** Tabla `user_configs` (config_id PK, encrypted_config BYTEA, iv BYTEA, auth_tag BYTEA, created_at, expires_at, user_id FK, device_id, revoked BOOLEAN)
-- [ ] **Crypto lib:** `src/lib/crypto.js` → `encryptConfig(plaintext, key)`, `decryptConfig(ciphertext, key, iv, authTag)` usando `crypto.aes-256-gcm`
-- [ ] **Key derivation:** `CONFIG_ENCRYPTION_KEY` (64 hex) → `crypto.scrypt` o HKDF para key de 32 bytes
-- [ ] **Config API:** `src/routes/config-server.js`
+- [x] **Esquema BD:** Tabla `user_configs` (config_id PK, encrypted_config BYTEA, iv BYTEA, auth_tag BYTEA, created_at, expires_at, user_id FK, device_id, revoked BOOLEAN)
+- [x] **Crypto lib:** `src/lib/crypto.js` → `encryptConfig(plaintext, key)`, `decryptConfig(ciphertext, key, iv, authTag)` usando `crypto.aes-256-gcm`
+- [x] **Key derivation:** `CONFIG_ENCRYPTION_KEY` (64 hex) → `crypto.scrypt` o HKDF para key de 32 bytes
+- [x] **Config API:** `src/routes/config-server.js`
   - `POST /api/config` → crea config, devuelve `configId`
   - `GET /api/config/:configId` → descifra y devuelve (solo si no revocado, no expirado)
   - `PATCH /api/config/:configId` → actualiza (requiere `CONFIGURE_TOKEN`)
   - `DELETE /api/config/:configId` → revoca (soft delete)
-- [ ] **Migración rutas:** Cambiar `/ :config/...` → `/c/:configId/...` en `manifest.js`, `catalog.js`, `meta.js`, `stream.js`, `trakt-sync.js`
-- [ ] **Legacy support:** Mantener `/ :config/...` 30 días con header `Deprecation: true` y log warning
-- [ ] **Manifest ID estable:** `com.homeserver.stremio` (sin config en ID)
-- [ ] **Configuración en `/configure`:** Generar `configId` al guardar, mostrar URL `stremio://{PUBLIC_URL}/c/{configId}/manifest.json`
-- [ ] **Invalidación caché:** `clearConfigCache(configId)` invalida Redis keys `config:{configId}:*`
-- [ ] **Migración datos:** Script para migrar configs existentes (Base64 URL → BD cifrada)
+- [x] **Migración rutas:** Cambiar `/ :config/...` → `/c/:configId/...` en `manifest.js`, `catalog.js`, `meta.js`, `stream.js`, `trakt-sync.js`
+- [x] **Legacy support:** Mantener `/ :config/...` 30 días con header `Deprecation: true` y log warning
+- [x] **Manifest ID estable:** `com.homeserver.stremio` (sin config en ID)
+- [x] **Configuración en `/configure`:** Generar `configId` al guardar, mostrar URL `stremio://{PUBLIC_URL}/c/{configId}/manifest.json`
+- [x] **Invalidación caché:** `clearConfigCache(configId)` invalida Redis keys `config:{configId}:*`
+- [x] **Migración datos:** Script para migrar configs existentes (Base64 URL → BD cifrada)
 
 #### Criterios de Aceptación
 - `POST /api/config` con config válida → 201 + `{"configId": "abc123..."}`
@@ -176,6 +176,17 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 - `src/middleware/cache.js` (invalidación por configId)
 - `public/index.html` (generar URL con configId)
 - `tests/config-server.test.js` (nuevo)
+
+#### Ejecución (2026-12-11) — ✅ Completada
+- `src/lib/crypto.js`: AES-256-GCM (IV 12 B + AAD), clave desde 64 hex o passphrase vía scrypt, `configId` de 128 bits en hex.
+- `src/db/config-store.js`: CRUD cifrado; tabla `user_configs` en Postgres y fallback en memoria para tests/dev; caché de lectura 60 s; `clearConfigCache` invalida `cfg_<id>_*` (memoria + Redis).
+- `src/routes/config-server.js`: `POST/GET/PATCH/DELETE /api/config`, protegido por `CONFIGURE_TOKEN` cuando está definido.
+- Rutas `/c/:configId/...` en manifest, catálogo, meta, stream y trakt-action. Legacy `/:config/...` sigue funcionando con `Deprecation: true` y warning rate-limited.
+- `/configure` guarda vía API (POST y reutiliza PATCH) y genera `stremio://…/c/<configId>/manifest.json`.
+- `scripts/migrate-config.js` + `npm run migrate:config` para convertir una URL/manifest legacy.
+- Compose: `unified-db` (PostgreSQL 17, volumen `unified-db-data`, sólo red interna). `DATABASE_URL` se inyecta en el contenedor del addon.
+- Tests: 22 nuevos (crypto 4, store 8, API 4, rutas 6). Suite: **177 passed / 4 skipped**; coverage **68.5% lines**.
+- Verificado en el entorno real: fila cifrada sin plaintext (`strpos(...)=0`), manifest 200, PATCH actualiza y refleja el cambio (invalidación de caché), DELETE deja 404.
 
 ---
 

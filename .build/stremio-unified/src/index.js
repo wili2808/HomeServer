@@ -7,6 +7,7 @@ dotenv.config({ path: process.env.ENV_FILE || '.env' });
 const { app, VERSION } = await import('./app.js');
 const { initializeDatabase, postgresPool } = await import('./db/postgres.js');
 const { connectRedis, redisClient } = await import('./db/redis.js');
+const { configStorageInfo } = await import('./db/config-store.js');
 const { intEnv } = await import('./lib/env.js');
 
 const PORT = intEnv('PORT', 3334, { min: 0, max: 65_535 });
@@ -56,6 +57,13 @@ async function start() {
     }
     if (!process.env.CONFIGURE_TOKEN) {
       console.warn('[SECURITY] CONFIGURE_TOKEN no definido — /configure accesible sin token');
+    }
+    const configInfo = configStorageInfo();
+    if (!configInfo.encryptionKey) {
+      console.warn('[SECURITY] CONFIG_ENCRYPTION_KEY no definido — /c/<configId>/ no disponible');
+    }
+    if (!configInfo.persistent) {
+      console.warn('[CONFIG] DATABASE_URL vacío — las configs server-side viven en memoria');
     }
     if (!process.env.PUBLIC_URL) {
       console.warn('[CONFIG] PUBLIC_URL no definido — se usa el origen de cada request');

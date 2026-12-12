@@ -1,10 +1,18 @@
 import { Router } from 'express';
 import { getCached } from '../middleware/cache.js';
 import { buildActions } from './trakt-sync.js';
-import { parseConfig, hashConfig, publicBase, ALLOWED_BACKEND_OVERRIDE } from '../config.js';
+import { hashConfig, ALLOWED_BACKEND_OVERRIDE } from '../config.js';
 import { intEnv } from '../lib/env.js';
 import { getBreaker } from '../lib/breaker.js';
 import { withTimeout } from '../lib/timeout.js';
+import {
+  resolveRequestConfig,
+  applyLegacyDeprecation,
+  configCacheIdentity,
+  decorateForActions,
+  configErrorBody,
+  configErrorStatus
+} from '../lib/config-resolver.js';
 
 const router = Router();
 
@@ -343,14 +351,21 @@ router.get('/stream/:type/:id.json', async (req, res) => {
 });
 
 // Configured stream (AIOStreams primary, Comet/MF fallback + Trakt actions)
-router.get('/:config/stream/:type/:id.json', async (req, res) => {
+router.get([
+  '/c/:configId/stream/:type/:id.json',
+  '/:config/stream/:type/:id.json'
+], async (req, res) => {
   const { type, id } = req.params;
-  const { config, error } = parseConfig(req.params.config);
-  if (error) {
-    return res.status(400).json({ streams: [], error: 'Invalid configuration' });
+  const resolved = await resolveRequestConfig(req);
+  if (resolved.error) {
+    return res.status(configErrorStatus(resolved.error)).json({
+      streams: [],
+      ...configErrorBody(resolved.error)
+    });
   }
+  const { config } = resolved;
+  if (resolved.legacy) applyLegacyDeprecation(res, resolved.raw);
 
-  const configHash = hashConfig(req.params.config);
   // Sólo los campos que cambian los streams entran en la clave: cambiar
   // `streamOrder`, `catalogs` o los flags de UI ya no invalida la caché.
   const backendKey = [
@@ -361,14 +376,11 @@ router.get('/:config/stream/:type/:id.json', async (req, res) => {
     config.cometUrl || '',
     config.mediafusionUrl || ''
   ].join('_');
-  const cacheKey = `stream_${configHash}_${hashConfig(backendKey)}_${type}_${id}`;
+  const cacheKey = `cfg_${configCacheIdentity(resolved)}_stream_${hashConfig(backendKey)}_${type}_${id}`;
 
-  // Base pública real (proxy/túnel) y hash para firmar acciones.
-  config._serverUrl = publicBase(req);
-  config._configHash = configHash;
-  // La config cruda viaja en la ruta; buildActions la necesita para construir
-  // URLs /:config/trakt-action firmadas.
-  config._configB64 = req.params.config;
+  // Base pública real (proxy/túnel), hash para firmar y path real de la config
+  // (`/c/<id>` o `/<base64>`) para construir las URLs de acción.
+  decorateForActions(req, config, resolved);
 
   // Las acciones de Trakt corren en paralelo con los streams y con su propio
   // techo: si Trakt está lento, la lista de vídeo no espera.

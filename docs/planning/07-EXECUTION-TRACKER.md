@@ -10,13 +10,13 @@
 | Métrica | Valor Actual | Target | Tendencia |
 |---------|--------------|--------|-----------|
 | **Fase Actual** | A — Sanear | A completa Semana 2 | 🟡 En progreso |
-| **Features Completadas** | 4 / 17 (F01, F02, F05, F06) | 17 | 🟡 |
-| **Tests Totales** | **155** | 270+ | 📈 +62 (F06) |
-| **Coverage Global** | 63.5% lines | ≥ 80% | 📈 |
-| **Security Gates** | 2/6 Pass (gitleaks, Trivy) | 6/6 Pass | 🟡 |
-| **CI/CD Pipeline** | Completo (GHCR pendiente 1er run) | Completo + Release | 🟡 |
+| **Features Completadas** | 5 / 17 (F01, F02, F03, F05, F06) | 17 | 🟡 |
+| **Tests Totales** | **177** | 270+ | 📈 +84 (F03+F06) |
+| **Coverage Global** | 68.5% lines | ≥ 80% | 📈 |
+| **Security Gates** | 3/6 Pass (gitleaks, Trivy, SEC-01) | 6/6 Pass | 🟡 |
+| **CI/CD Pipeline** | Completo (GHCR bloqueado por billing) | Completo + Release | 🟡 |
 | **Deploy Status** | Local LAN only | Tailscale/Cloudflare + VPS | 🔴 |
-| **Blockers Activos** | 3 (SEC-01, cert, billing GitHub) | 0 | 🔴 |
+| **Blockers Activos** | 2 (cert, billing GitHub) | 0 | 🔴 |
 
 ---
 
@@ -31,6 +31,7 @@
 | 2026-12-10 | F06 | ✅ **COMPLETADO** - 62 tests de contrato sin red (Trakt 27, TMDB 16, RPDB 9, Fanart 10) + 4 integración skipped; suite total 155; lint limpio | Ninguno | Mocks nativos de `fetch` (cero dependencias) en vez de nock/msw | Commit + push; seguir con **F05 (CI)** para correr contract tests en cada PR |
 | 2026-12-10 | F05 | ✅ **COMPLETADO** - CI con gitleaks, lint, 155 tests+cobertura, audit, build, Trivy (0 HIGH/CRITICAL), SBOM y push GHCR; Dependabot semanal | Trivy detectó 35 HIGH/CRITICAL en `npm`/`corepack` de la imagen base | Eliminar npm/npx/corepack del runtime (no se usan) → 0 vulns | Push y validar primer run; activar branch protection; pasar a **F03** |
 | 2026-12-11 | F05 | Repo hecho **público**. El push de prueba ya disparó el workflow `CI` real (`449203805`, run `48706483138`), pero ambos jobs fallaron en 3 s sin ejecutar steps: **"The job was not started because your account is locked due to a billing issue."** GHCR sigue sin paquete (404) | Cuenta de GitHub bloqueada por facturación (no es el workflow) | Usuario: regularizar billing en <https://github.com/settings/billing> y relanzar el run | `CI` verde + imagen publicada en GHCR |
+| 2026-12-11 | F03 | ✅ **COMPLETADO** - configId 128 bits + AES-256-GCM en PostgreSQL dedicado (`unified-db`); API `/api/config`; rutas `/c/:id`; legacy con `Deprecation`; `/configure` guarda en servidor; migrador `npm run migrate:config`; 22 tests nuevos (177 total, 68.5% lines) | Sin tarjeta para destrabar billing de GitHub Actions (no afecta F03) | Fallback en memoria sólo para tests; en producción se exige Postgres. Caché de lectura 60 s + invalidación por `cfg_<id>_*` | Validar en Stremio con el enlace nuevo; seguir con **F04 (security-hardening)** |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
 | 2026-12-14 | | | | | |
@@ -66,7 +67,7 @@
 |---------|--------|------|----|----|--------------|----------|------|------|
 | **F01: security-github-cleanup** | ✅ **DONE** | `master` (commit `2f57307`) | pushed | n/a (no test) | 0 | — | 01-LIMPIEZA... | ☑ |
 | **F02: dockerize-unified-addon** | ✅ **DONE** | `master` | pushed (`11ef4e1`) | smoke OK (build+health+HTTPS) | 93 existentes | — | compose/unified.yml, 08-Guia | ☑ |
-| **F03: config-server-side** | ⬜ Not Started | — | — | — | 40 | — | crypto, config-server | ☐ |
+| **F03: config-server-side** | ✅ **DONE** | `master` | pushed (cierre F03) | tests locales OK (CI bloqueado por billing) | **22** | 68.5% lines | crypto, config-server, 08-Guia | ☑ |
 | **F04: security-hardening** | ⬜ Not Started | — | — | — | 25 | — | actions, ssrf, csp | ☐ |
 | **F05: ci-cd-pipeline** | ✅ **DONE** | `master` | push pendiente | YAML OK; 1er run pendiente | 0 | — | ci.yml, dependabot | ☑ |
 | **F06: contract-tests** | ✅ **DONE** | `master` | pushed (`f8257f3`) | ✅ 62 contract + 4 skipped | **62** | — | tests/contract, 08-Guia | ☑ |
@@ -101,7 +102,7 @@
 | 1 | ~~Secretos en historial Git~~ | F01, F05 | — | 2026-11-19 | `git filter-repo` + rotar secretos | ☑ (2026-12-10) |
 | 2 | ~~`package-lock.json` no versionado~~ | F01, F05 | — | 2026-11-19 | `npm ci` + commit lockfile | ☑ (ya estaba en Git) |
 | 3 | ~~CI/CD incompleto (falta Trivy, SBOM, Sign, Release)~~ | F05 | — | 2026-11-19 | Completar `.github/workflows/ci.yml` | ☑ (2026-12-10) |
-| 4 | Config en URL (SEC-01) | F03 | — | 2026-11-19 | Implementar configId + AES-GCM | ☐ |
+| 4 | ~~Config en URL (SEC-01)~~ | F03 | — | 2026-11-19 | Implementar configId + AES-GCM | ☑ (2026-12-11) |
 | 5 | Cert `local-ip.co` vence 2026-12-22 | F07 | — | 2026-11-19 | Renovar o migrar a Tailscale | ☐ |
 | 6 | **Cuenta de GitHub bloqueada por facturación**: los jobs del `CI` (run `48706483138`) fallan en 3 s sin ejecutar steps con `The job was not started because your account is locked due to a billing issue`. Por eso tampoco hay imagen en GHCR (404) | F05 | Usuario | 2026-12-11 | Entrar a <https://github.com/settings/billing>, regularizar método de pago/facturas y límite de gasto; luego **Re-run all jobs** del run o push nuevo | ☐ |
 
@@ -122,9 +123,9 @@
 
 | Prioridad | Acción | Feature | Estimación | Responsable | Due |
 |-----------|--------|---------|------------|-------------|-----|
-| **1** | **Usuario:** destrabar billing de GitHub y relanzar el `CI` (run `48706483138`) | F05 | 10 min | Usuario | Hoy |
-| **2** | Confirmar `CI` verde + imagen publicada en GHCR; luego activar Branch Protection en `master` | F05 | 10 min | — | Hoy |
-| **3** | Iniciar **F03 (config server-side)** con tests de contrato ya verdes | F03 | 12-16 h | — | Próximo |
+| **1** | **Usuario:** abrir ticket en GitHub Support por el bloqueo de billing (sin tarjeta) y relanzar el `CI`; mientras tanto usar `scripts/ci-local.ps1` | F05 | 10 min | Usuario | Hoy |
+| **2** | Reconfigurar Stremio con el enlace nuevo `/c/<configId>/` (PC + TV) y revocar el enlace viejo | F03 | 10 min | Usuario | Hoy |
+| **3** | Iniciar **F04 (security-hardening)**: `/auth/trakt/refresh`, HMAC, CSP, SSRF y rate limits | F04 | 12-16 h | — | Próximo |
 
 ---
 
@@ -146,7 +147,7 @@
 |------|-------------|----------|--------|
 | **M1: Repo GitHub-Safe** | 2026-12-12 | F01 Done (secrets rotados, historia limpia, lockfile, gitleaks 0) | ✅ (2026-12-10) |
 | **M2: Addon Dockerizado + Hardened** | 2026-12-15 | F02+F04 Done (build, scan, security tests pass) | ⬜ |
-| **M3: Config Server-Side** | 2026-12-20 | F03 Done (configId, encrypt, legacy, revoke, tests) | ⬜ |
+| **M3: Config Server-Side** | 2026-12-20 | F03 Done (configId, encrypt, legacy, revoke, tests) | ✅ (2026-12-11) |
 | **M4: CI/CD Completo** | 2026-12-22 | F05+F06 Done (pipeline verde, contract tests, sbom, sign) | 🟡 (F05+F06 done; falta 1er run + cosign) |
 | **M5: Fase A Completa** | 2026-12-23 | **Todos M1-M4 + Quality Gates A1-A10 Pass** | ⬜ |
 | **M6: Addon 24/7 (Tailscale)** | 2026-01-05 | F07 Done (HTTPS válido, TV instala, monitoring) | ⬜ |

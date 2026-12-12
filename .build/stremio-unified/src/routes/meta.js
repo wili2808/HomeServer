@@ -4,9 +4,16 @@ import { fetchWatchedShows, fetchWatchedMovies } from '../api/trakt.js';
 import { getFanartLogo } from '../api/fanart.js';
 import { getRpdbPosterUrl, isRpdbPosterAvailable } from '../api/rpdb.js';
 import { getCached } from '../middleware/cache.js';
-import { parseConfig, hashToken } from '../config.js';
+import { hashToken } from '../config.js';
 import { intEnv } from '../lib/env.js';
 import { withTimeout } from '../lib/timeout.js';
+import {
+  resolveRequestConfig,
+  applyLegacyDeprecation,
+  configCacheIdentity,
+  configErrorBody,
+  configErrorStatus
+} from '../lib/config-resolver.js';
 
 const router = Router();
 
@@ -169,12 +176,20 @@ router.get('/meta/:type/:id.json', async (req, res) => {
 });
 
 // Configured meta (with auth, RPDB, Fanart)
-router.get('/:config/meta/:type/:id.json', async (req, res) => {
+router.get([
+  '/c/:configId/meta/:type/:id.json',
+  '/:config/meta/:type/:id.json'
+], async (req, res) => {
   const { type, id } = req.params;
-  const { config, error } = parseConfig(req.params.config);
-  if (error) {
-    return res.status(400).json({ meta: null, error: 'Invalid configuration' });
+  const resolved = await resolveRequestConfig(req);
+  if (resolved.error) {
+    return res.status(configErrorStatus(resolved.error)).json({
+      meta: null,
+      ...configErrorBody(resolved.error)
+    });
   }
+  const { config } = resolved;
+  if (resolved.legacy) applyLegacyDeprecation(res, resolved.raw);
 
   const language = config.language || 'es';
   const accessToken = config.access_token;
@@ -182,7 +197,7 @@ router.get('/:config/meta/:type/:id.json', async (req, res) => {
   // El arte depende de las claves del usuario; los ✔️, del token. El resto de
   // la config (orden de catálogos, etc.) no cambia esta respuesta.
   const artFingerprint = hashToken([config.rpdbKey, config.fanartKey, config.tmdbKey].join('|'));
-  const cacheKey = `meta_${hashToken(accessToken || 'anon')}_${artFingerprint}_${type}_${id}_${language}`;
+  const cacheKey = `cfg_${configCacheIdentity(resolved)}_meta_${hashToken(accessToken || 'anon')}_${artFingerprint}_${type}_${id}_${language}`;
 
   try {
     const payload = await getCached(cacheKey, META_ROUTE_TTL, async () => {

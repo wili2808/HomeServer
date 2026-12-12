@@ -735,6 +735,41 @@ updates:
 
 ---
 
+## 🧪 Ejecución local (contingencia por billing)
+
+GitHub Actions puede quedar bloqueado si la cuenta tiene un problema de
+facturación (`The job was not started because your account is locked due to a
+billing issue`). El workflow no se puede ejecutar hasta que GitHub Support
+desbloquee la cuenta o se regularice el pago.
+
+Mientras tanto, `scripts/ci-local.ps1` replica los jobs `secrets`, `verify` e
+`image` del workflow:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\ci-local.ps1
+powershell -ExecutionPolicy Bypass -File scripts\ci-local.ps1 -SkipImage
+```
+
+| Job CI | Equivalente local |
+|--------|-------------------|
+| `secrets` (gitleaks) | `docker run … gitleaks detect` dentro de WSL |
+| `verify` (npm ci, lint, tests, audit) | npm en Windows + cobertura `lcov` |
+| `image` (build + Trivy) | `docker build` + `aquasec/trivy image` dentro de WSL |
+
+El job `publish` no se replica: requiere `GITHUB_TOKEN` y el registro GHCR.
+
+**Ticket de soporte sugerido** (GitHub Support → Account/Billing):
+
+> Our organization's Actions jobs fail immediately with "The job was not started
+> because your account is locked due to a billing issue." We have no payment
+> method on file for Actions and use only the free tier for a public repository.
+> Please unlock the account or confirm which billing setting must be updated.
+
+Cuando el CI real vuelva a correr, comparar el resultado con el último run
+local antes de mergear.
+
+---
+
 ## 📊 Métricas de Pipeline (SLO)
 
 | Métrica | Objetivo | Alerta |

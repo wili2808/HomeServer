@@ -8,12 +8,20 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 
 import { createManifest, createConfiguredManifest } from './manifest.js';
-import { parseConfig, publicBase, hashConfig } from './config.js';
+import { publicBase, hashConfig } from './config.js';
 import { postgresPool } from './db/postgres.js';
 import { redisClient, isRedisReady } from './db/redis.js';
+import { configStorageInfo } from './db/config-store.js';
 import { intEnv } from './lib/env.js';
 import { parseCookies, safeEqual } from './lib/security.js';
+import {
+  resolveRequestConfig,
+  applyLegacyDeprecation,
+  configErrorBody,
+  configErrorStatus
+} from './lib/config-resolver.js';
 import traktAuthRouter from './auth/trakt.js';
+import configServerRouter from './routes/config-server.js';
 import catalogRouter from './routes/catalog.js';
 import metaRouter from './routes/meta.js';
 import streamRouter from './routes/stream.js';
@@ -110,7 +118,7 @@ export function createApp() {
     crossOriginResourcePolicy: { policy: 'cross-origin' }
   }));
   app.use(compression());
-  app.use(cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'], maxAge: 86400 }));
+  app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'], maxAge: 86400 }));
 
   // Log mínimo sin secretos. La config (con tokens) viaja en la URL, así que
   // nunca logueamos el path crudo: usamos el patrón de ruta de Express y, para
@@ -122,7 +130,10 @@ export function createApp() {
   const safePath = req => {
     if (req.route?.path) return `${req.baseUrl || ''}${req.route.path}`;
     const parts = req.path.split('/');
-    if (parts.length > 1 && parts[1] && !KNOWN_ROOTS.has(parts[1])) {
+    if (parts[1] === 'c' && parts[2]) {
+      // /c/<configId>/... — el identificador también es un secreto portador.
+      parts[2] = ':configId';
+    } else if (parts.length > 1 && parts[1] && !KNOWN_ROOTS.has(parts[1])) {
       parts[1] = ':config';
     }
     return parts.join('/') || '/';
@@ -132,9 +143,11 @@ export function createApp() {
     if (process.env.NODE_ENV === 'test') return next();
     const started = Date.now();
     // Identificadores no reversibles para separar tráfico de PC y TV sin
-    // exponer la config (que contiene tokens).
-    const segment = req.path.split('/')[1] || '';
-    const cfgId = segment && !KNOWN_ROOTS.has(segment) ? hashConfig(segment).slice(0, 8) : '-';
+    // exponer la config (que contiene tokens) ni el configId.
+    const parts = req.path.split('/');
+    const segment = parts[1] === 'c' ? (parts[2] || '') : (parts[1] || '');
+    const isConfigSegment = parts[1] === 'c' || (segment && !KNOWN_ROOTS.has(segment));
+    const cfgId = isConfigSegment ? hashConfig(segment).slice(0, 8) : '-';
     const ua = (req.get('user-agent') || '').replace(/\s+/g, ' ').slice(0, 40);
     res.on('finish', () => {
       if (req.path.startsWith('/health')) return;
@@ -188,14 +201,19 @@ export function createApp() {
     res.json(createManifest(publicBase(req)));
   });
 
-  app.get('/:config/manifest.json', (req, res) => {
-    const { config, error } = parseConfig(req.params.config);
-    if (error) {
-      return res.status(400).json({ error: 'Invalid configuration' });
+  app.get(['/c/:configId/manifest.json', '/:config/manifest.json'], async (req, res) => {
+    const resolved = await resolveRequestConfig(req);
+    if (resolved.error) {
+      return res.status(configErrorStatus(resolved.error)).json(configErrorBody(resolved.error));
     }
+    if (resolved.legacy) applyLegacyDeprecation(res, resolved.raw);
     res.set('Cache-Control', 'public, max-age=300');
-    res.json(createConfiguredManifest(publicBase(req), config));
+    res.json(createConfiguredManifest(publicBase(req), resolved.config));
   });
+
+  // ─── Config server-side (F03) ───────────────────────
+  // Protegida por CONFIGURE_TOKEN cuando está definido (header o cookie).
+  app.use('/api/config', requireConfigureAccess, configServerRouter);
 
   // ─── Configuración ──────────────────────────────────
   app.use('/configure', rateLimit({
@@ -211,7 +229,7 @@ export function createApp() {
     res.sendFile(join(publicDir, 'index.html'));
   });
 
-  app.get('/:config/configure', (req, res) => {
+  app.get(['/c/:configId/configure', '/:config/configure'], (req, res) => {
     res.redirect('/configure');
   });
 
@@ -274,7 +292,8 @@ async function readiness() {
       configureToken: !!process.env.CONFIGURE_TOKEN,
       publicUrl: !!process.env.PUBLIC_URL,
       trustProxy: TRUST_PROXY === '1' || TRUST_PROXY === 'true'
-    }
+    },
+    config: configStorageInfo()
   };
 
   // En paralelo: antes DB y Redis se comprobaban en serie y una caída de

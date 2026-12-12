@@ -17,6 +17,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
 COPY public ./public
+COPY scripts ./scripts
 
 # El runtime no necesita npm/corepack: se eliminan para reducir superficie de
 # ataque (arrastran decenas de CVEs HIGH/CRITICAL en tar, pacote, cross-spawn).

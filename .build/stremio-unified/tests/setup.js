@@ -9,6 +9,8 @@ process.env.TRAKT_CLIENT_SECRET = 'test_client_secret';
 process.env.SERVER_URL = 'http://localhost:0';
 process.env.PUBLIC_URL = 'http://test.local';
 process.env.ACTION_SECRET = 'test-action-secret';
+// Clave fija de 64 hex para la config server-side (F03).
+process.env.CONFIG_ENCRYPTION_KEY = '0123456789abcdef'.repeat(4);
 process.env.TRUST_PROXY = '0';
 process.env.RATE_LIMIT_MAX = '10000';
 process.env.AUTH_RATE_LIMIT_MAX = '10000';

@@ -54,6 +54,22 @@ export async function initializeDatabase() {
         watched_at TIMESTAMP,
         UNIQUE(user_id, imdb_id, season, episode)
       );
+
+      CREATE TABLE IF NOT EXISTS user_configs (
+        config_id VARCHAR(64) PRIMARY KEY,
+        encrypted_config BYTEA NOT NULL,
+        iv BYTEA NOT NULL,
+        auth_tag BYTEA NOT NULL,
+        user_id VARCHAR(64),
+        device_id VARCHAR(128),
+        revoked BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at TIMESTAMPTZ
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_user_configs_expires
+        ON user_configs (expires_at);
     `);
     client.release();
     console.log('[DB] Schema initialized');

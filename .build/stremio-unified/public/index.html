@@ -918,12 +918,38 @@ function buildConfig() {
   return c;
 }
 
-function configToBase64(config) {
-  const json = JSON.stringify(config);
-  const utf8 = new TextEncoder().encode(json);
-  let bin = '';
-  for (const b of utf8) bin += String.fromCharCode(b);
-  return btoa(bin).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+// Guarda la config cifrada en el servidor (F03) y devuelve su configId.
+// Reutiliza el configId de esta sesión para no crear filas nuevas en cada clic.
+async function saveServerConfig(config) {
+  const method = currentConfigId ? 'PATCH' : 'POST';
+  const url = currentConfigId
+    ? `${SERVER}/api/config/${currentConfigId}`
+    : `${SERVER}/api/config`;
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ config })
+  });
+
+  if (method === 'PATCH' && res.status === 404) {
+    // La config fue revocada o expiró: se crea una nueva.
+    currentConfigId = null;
+    return saveServerConfig(config);
+  }
+
+  if (!res.ok) {
+    let detail = '';
+    try {
+      const data = await res.json();
+      if (data && data.error) detail = ': ' + data.error;
+    } catch { /* respuesta sin JSON */ }
+    throw new Error('No se pudo guardar la configuración' + detail);
+  }
+
+  const data = await res.json();
+  if (!data || !data.configId) throw new Error('El servidor no devolvió un configId');
+  return data.configId;
 }
 
 function showToast(msg, duration) {
@@ -941,6 +967,7 @@ function showToast(msg, duration) {
 //  3) enlace stremio:// (solo válido con HTTPS)
 let baseUrl = SERVER;
 let currentManifestUrl = '';
+let currentConfigId = localStorage.getItem('config_id') || null;
 
 async function resolveBaseUrl() {
   try {
@@ -992,15 +1019,24 @@ document.getElementById('generateBtn').addEventListener('click', async () => {
   }
   baseUrl = chosen;
 
-  const b64 = configToBase64(config);
+  let configId;
+  try {
+    configId = await saveServerConfig(config);
+  } catch (err) {
+    showToast(err.message || 'No se pudo guardar la configuración', 4000);
+    return;
+  }
+  currentConfigId = configId;
+  localStorage.setItem('config_id', configId);
+
   const host = baseUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  const manifestUrl = `${baseUrl}/${b64}/manifest.json`;
+  const manifestUrl = `${baseUrl}/c/${configId}/manifest.json`;
   currentManifestUrl = manifestUrl;
 
   const section = document.getElementById('urlSection');
   section.style.display = 'block';
   document.getElementById('manifestUrl').value = manifestUrl;
-  document.getElementById('installUrl').value = 'stremio://' + host + '/' + b64 + '/manifest.json';
+  document.getElementById('installUrl').value = 'stremio://' + host + '/c/' + configId + '/manifest.json';
 
   const hint = document.getElementById('hostHint');
   if (isLoopbackBase()) {

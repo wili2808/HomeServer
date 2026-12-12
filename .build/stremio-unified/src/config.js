@@ -53,6 +53,23 @@ const ConfigSchema = z.object({
 export const CONFIG_SCHEMA = ConfigSchema;
 
 /**
+ * Valida un objeto de configuración ya decodificado (API server-side, BD).
+ * Descarta campos desconocidos y tipos inválidos.
+ * @param {unknown} json
+ * @returns {{ config: object, error: string|null }}
+ */
+export function validateConfig(json) {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) {
+    return { config: {}, error: 'invalid_config' };
+  }
+  const result = ConfigSchema.safeParse(json);
+  if (!result.success) {
+    return { config: {}, error: 'invalid_config_schema' };
+  }
+  return { config: result.data, error: null };
+}
+
+/**
  * @param {string|undefined|null} raw
  * @returns {{ config: object, error: string|null }}
  */
@@ -84,16 +101,7 @@ export function parseConfig(raw) {
     return { config: {}, error: 'invalid_config' };
   }
 
-  if (!json || typeof json !== 'object' || Array.isArray(json)) {
-    return { config: {}, error: 'invalid_config' };
-  }
-
-  const result = ConfigSchema.safeParse(json);
-  if (!result.success) {
-    return { config: {}, error: 'invalid_config_schema' };
-  }
-
-  return { config: result.data, error: null };
+  return validateConfig(json);
 }
 
 /**

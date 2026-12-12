@@ -60,9 +60,11 @@ AIOStreams/Comet/MediaFusion por nombre de servicio dentro de la red `homeserver
 |---|---|---|
 | `comet-db` | PostgreSQL 17 | Comet |
 | `mediafusion-db` | PostgreSQL 17 | MediaFusion |
+| `unified-db` | PostgreSQL 17 | Configs cifradas del addon (F03) |
 | `mediafusion-cache` | Redis 7 | MediaFusion |
 | `aiometadata-redis` | Redis 8 | AIOMetadata |
 | `comet-db-data`, `mediafusion-db-data` | volúmenes externos | Datos persistentes |
+| `unified-db-data` | volumen Docker | Configs cifradas (AES-256-GCM) |
 | `aiostreams-data` | volumen Docker | Config de AIOStreams |
 
 > `IP_LAN` en este repo es `192.168.100.13`. Si tu PC cambia de IP, actualizá
@@ -712,7 +714,7 @@ No corre por defecto ni en CI: sin `LIVE_API_TESTS` los 4 tests quedan
 GitHub Actions corre en cada push/PR (`.github/workflows/ci.yml`):
 
 1. `gitleaks` sobre el historial completo (falla si aparece un secreto).
-2. `npm ci` + lint + **155 tests** con cobertura (artifact).
+2. `npm ci` + lint + **177 tests** con cobertura (artifact).
 3. `npm audit --omit=dev --audit-level=critical`.
 4. Build de la imagen + **Trivy** (falla en HIGH/CRITICAL, `ignore-unfixed`).
 5. **SBOM** SPDX con Syft (artifact).
@@ -728,6 +730,17 @@ GitHub Actions corre en cada push/PR (`.github/workflows/ci.yml`):
 > por facturación. Se destraba en <https://github.com/settings/billing>
 > (método de pago, facturas pendientes, límite de gasto); luego se relanza
 > el run con **Re-run all jobs** o con un push nuevo.
+>
+> Mientras la cuenta siga bloqueada, correr los mismos gates en local antes de
+> cada push:
+>
+> ```powershell
+> powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\ci-local.ps1
+> ```
+>
+> El script replica gitleaks, `npm ci`, lint, tests + cobertura, `npm audit`,
+> build de la imagen y Trivy. Usar `-SkipImage` para saltear Docker o
+> `-SkipSecrets` si el historial ya está limpio.
 
 Lint (ESLint 8, configuración en `.eslintrc.cjs`):
 
@@ -918,13 +931,56 @@ powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\backup.ps1
 ```
 
 Genera `backups\homeserver-backup-<fecha>.tar.gz` con configs, `.env` y dumps de
-`catalog-db`, `mediafusion-db` y `comet-db`.
+`catalog-db`, `mediafusion-db`, `comet-db` y `unified-db`.
 
 Restaurar el más reciente:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File D:\HomeServer\scripts\restore.ps1
 ```
+
+### 8.8 Config server-side (`configId` + AES-256-GCM)
+
+Desde F03 la config ya no viaja en la URL: `/configure` la guarda cifrada en
+PostgreSQL y devuelve un `configId` de 128 bits (`/c/<configId>/manifest.json`).
+
+- Almacenamiento: `unified-db` (PostgreSQL 17) → tabla `user_configs`
+  (`encrypted_config` BYTEA, `iv`, `auth_tag`, `expires_at`, `revoked`).
+- Clave: `CONFIG_ENCRYPTION_KEY` (64 hex). Sin ella, `/c/...` no puede descifrar.
+- TTL: `CONFIG_TTL_DAYS` (default 365; `0` = sin expiración).
+- API: `POST/GET/PATCH/DELETE /api/config` (protegida por `CONFIGURE_TOKEN`).
+- Legacy: `/<base64>/...` sigue funcionando con header `Deprecation: true` y un
+  warning en logs (convivencia de 30 días).
+
+Verificar el circuito completo (sin imprimir el token):
+
+```powershell
+$h = @{ 'X-Configure-Token' = (Get-Content .\.env.unified | Where-Object { $_ -match '^CONFIGURE_TOKEN=' } | ForEach-Object { $_.Split('=',2)[1] }) }
+$r = Invoke-RestMethod http://localhost:3334/api/config -Method Post -Headers $h `
+  -ContentType 'application/json' `
+  -Body '{"config":{"tmdbKey":"tu-key","catalogs":["trending_movies"]}}'
+$r.configId
+curl.exe -s "http://localhost:3334/c/$($r.configId)/manifest.json"
+Invoke-RestMethod "http://localhost:3334/api/config/$($r.configId)" -Method Delete -Headers $h
+```
+
+Comprobar que en la BD no queda texto plano:
+
+```powershell
+wsl -u root docker exec unified-db psql -U unified -d unified -tAc `
+  "SELECT count(*), bool_or(strpos(encode(encrypted_config,'escape'),'tu-key') > 0) FROM user_configs;"
+# Esperado: 1|f  (hay filas, pero sin el JSON en claro)
+```
+
+Migrar un enlace viejo (requiere `DATABASE_URL` y `CONFIG_ENCRYPTION_KEY`):
+
+```powershell
+cd D:\HomeServer\.build\stremio-unified
+npm run migrate:config -- "http://192.168.100.13:3334/<base64>/manifest.json"
+```
+
+El script imprime el `configId` y la nueva URL. En Docker:
+`docker exec stremio-unified node scripts/migrate-config.js "<url>"`.
 
 ---
 

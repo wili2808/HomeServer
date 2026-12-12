@@ -59,18 +59,21 @@ Copy-Item ".\.env.unified" -Destination "$tmpDir\.env.unified.backup" -ErrorActi
 Copy-Item ".\compose\.env" -Destination "$tmpDir\compose.env.backup" -ErrorAction SilentlyContinue
 Copy-Item ".\docker-compose.yml" -Destination "$tmpDir\"
 
-# 2-4. Dumps PostgreSQL
-Write-Host "[2/5] Respaldando PostgreSQL: catalog-db..." -ForegroundColor Yellow
+# 2-5. Dumps PostgreSQL
+Write-Host "[2/6] Respaldando PostgreSQL: catalog-db..." -ForegroundColor Yellow
 Save-DockerDump -Container "catalog-db" -User "trakt" -Database "trakt_catalog" -FilePath "$tmpDir\catalog-db.sql"
 
-Write-Host "[3/5] Respaldando PostgreSQL: mediafusion-db..." -ForegroundColor Yellow
+Write-Host "[3/6] Respaldando PostgreSQL: mediafusion-db..." -ForegroundColor Yellow
 Save-DockerDump -Container "mediafusion-db" -User "mediafusion" -Database "mediafusion" -FilePath "$tmpDir\mediafusion-db.sql"
 
-Write-Host "[4/5] Respaldando PostgreSQL: comet-db..." -ForegroundColor Yellow
+Write-Host "[4/6] Respaldando PostgreSQL: comet-db..." -ForegroundColor Yellow
 Save-DockerDump -Container "comet-db" -User "comet" -Database "comet" -FilePath "$tmpDir\comet-db.sql"
 
-# 5. Empaquetar
-Write-Host "[5/5] Empaquetando backup..." -ForegroundColor Yellow
+Write-Host "[5/6] Respaldando PostgreSQL: unified-db..." -ForegroundColor Yellow
+Save-DockerDump -Container "unified-db" -User "unified" -Database "unified" -FilePath "$tmpDir\unified-db.sql"
+
+# 6. Empaquetar
+Write-Host "[6/6] Empaquetando backup..." -ForegroundColor Yellow
 $backupFile = "$backupDir\homeserver-backup-$date.tar.gz"
 if (Get-Command tar -ErrorAction SilentlyContinue) {
     tar -czf $backupFile -C ".\tmp" "backup-$date"

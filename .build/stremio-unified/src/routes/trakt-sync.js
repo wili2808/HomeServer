@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { getCached, invalidateCache } from '../middleware/cache.js';
 import { clearWatchedCache } from '../api/trakt.js';
-import { hashConfig, hashToken, parseConfig } from '../config.js';
+import { hashConfig, hashToken } from '../config.js';
 import { signAction, verifyAction, actionExpiry, isActionExpired } from '../lib/actions.js';
+import { resolveRequestConfig, configErrorStatus } from '../lib/config-resolver.js';
 
 const router = Router();
 
@@ -205,9 +206,9 @@ async function buildActions(config, type, id) {
   const order = Array.isArray(config.streamOrder) && config.streamOrder.length
     ? config.streamOrder
     : DEFAULT_ORDER;
-  const rawConfig = config._configB64 || '';
-  const configHash = config._configHash || hashConfig(rawConfig);
-  const baseUrl = `${config._serverUrl || ''}${rawConfig ? `/${rawConfig}` : ''}/trakt-action`;
+  const configPath = config._configPath || (config._configB64 ? `/${config._configB64}` : '');
+  const configHash = config._configHash || hashConfig(configPath);
+  const baseUrl = `${config._serverUrl || ''}${configPath}/trakt-action`;
   const streams = [];
 
   const enableRatings = config.enableRatings !== false;
@@ -416,21 +417,28 @@ async function processAction(action, type, imdbId, token, clientId, rating, seas
 // Acciones de Trakt: sólo se ejecutan con un GET real del usuario.
 // Stremio (PC) sondea streams con HEAD: Express rutea HEAD al handler GET, lo
 // que marcaba el contenido sin que el usuario hiciera clic. Se corta acá.
-router.head('/:config/trakt-action', (_req, res) => {
+router.head(['/c/:configId/trakt-action', '/:config/trakt-action'], (_req, res) => {
   res.set('Allow', 'GET');
   res.status(405).end();
 });
 
 // Action handler route — called when user clicks an action stream.
 // La URL viene firmada por buildActions (HMAC + expiración).
-router.get('/:config/trakt-action', async (req, res) => {
+router.get(['/c/:configId/trakt-action', '/:config/trakt-action'], async (req, res) => {
   const { action, type, imdbId, rating, season, episode, exp, sig } = req.query;
 
   if (!action || !imdbId) return res.redirect(SILENT_VIDEO);
   if (!isValidImdbId(imdbId)) return res.status(400).send('Invalid imdb id');
   if (type !== 'movie' && type !== 'series') return res.status(400).send('Invalid type');
 
-  const configHash = hashConfig(req.params.config);
+  const resolved = await resolveRequestConfig(req);
+  if (resolved.error) {
+    return res.status(configErrorStatus(resolved.error)).send(
+      configErrorStatus(resolved.error) === 404 ? 'Configuration not found' : 'Invalid configuration'
+    );
+  }
+
+  const configHash = hashConfig(resolved.configId || resolved.raw);
   const signatureOk = verifyAction(
     { configHash, action, type, imdbId, season, episode, rating, exp },
     sig
@@ -446,8 +454,8 @@ router.get('/:config/trakt-action', async (req, res) => {
     return res.status(403).send('Expired action link. Reopen the stream list and try again.');
   }
 
-  // La config se decodifica para obtener el token; nunca se loguea.
-  const { config } = parseConfig(req.params.config);
+  // `resolveRequestConfig` ya descifró (o decodificó) la config; nunca se loguea.
+  const { config } = resolved;
   const token = config.access_token;
   const clientId = config.clientId || config.client_id || process.env.TRAKT_CLIENT_ID;
 
