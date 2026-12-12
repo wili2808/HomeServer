@@ -103,6 +103,7 @@ HomeServer/
 │   ├── 09-Auditoria.md
 │   ├── 11-Guia-Oracle-Cloud.md
 │   ├── 12-Monitoreo-Externo.md
+│   ├── 13-Metricas-Prometheus.md
 │   ├── api/openapi.yaml      # endpoints del addon y del panel
 │   └── runbooks/             # 7 procedimientos operativos
 ├── .github/                    # GitHub Actions (futuro)
@@ -141,6 +142,7 @@ docker compose -f compose/docker-compose.yml up -d --build
 > Migración planificada a VPS gratuita: [`docs/11-Guia-Oracle-Cloud.md`](docs/11-Guia-Oracle-Cloud.md).
 > Backups y restauración: [`docs/04-Backups.md`](docs/04-Backups.md).
 > Monitoreo externo y runbooks: [`docs/12-Monitoreo-Externo.md`](docs/12-Monitoreo-Externo.md).
+> Métricas Prometheus: [`docs/13-Metricas-Prometheus.md`](docs/13-Metricas-Prometheus.md).
 
 ---
 

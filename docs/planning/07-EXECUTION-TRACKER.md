@@ -10,9 +10,9 @@
 | Métrica | Valor Actual | Target | Tendencia |
 |---------|--------------|--------|-----------|
 | **Fase Actual** | A — Sanear | A completa Semana 2 | 🟡 En progreso |
-| **Features Completadas** | 9 / 17 (F01, F02, F03, F04, F05, F06, F09, F10, F17) | 17 | 🟡 |
-| **Tests Totales** | **206** (202 passed, 4 skipped) | 270+ | 📈 +113 |
-| **Coverage Global** | 70.9% lines | ≥ 80% | 📈 |
+| **Features Completadas** | 10 / 17 (F01, F02, F03, F04, F05, F06, F09, F10, F13, F17) | 17 | 🟡 |
+| **Tests Totales** | **211** (207 passed, 4 skipped) | 270+ | 📈 +118 |
+| **Coverage Global** | 71.4% lines | ≥ 80% | 📈 |
 | **Security Gates** | 3/6 Pass (gitleaks, Trivy, SEC-01) | 6/6 Pass | 🟡 |
 | **CI/CD Pipeline** | Completo (GHCR bloqueado por billing) | Completo + Release | 🟡 |
 | **Deploy Status** | Local LAN only (guía Oracle lista) | Oracle VPS + Tailscale Funnel | 🟡 |
@@ -36,6 +36,7 @@
 | 2026-12-12 | Oracle (plan) | ✅ **GUÍA CREADA** - `docs/11-Guia-Oracle-Cloud.md`: cuenta/región São Paulo, `VM.Standard.A1.Flex` 2 OCPU/12 GB, Ubuntu 24.04 ARM, Docker, migración de `unified-db` + volúmenes, Tailscale Funnel, alternativa Caddy + `sslip.io`, backups, rollback y troubleshooting | Falta tarjeta para verificar Oracle; capacidad ARM no garantizada; cuenta GitHub sigue bloqueada | Funnel como HTTPS inicial sin dominio; stack mínimo `compose/vps.yml` (sin Caddy para evitar conflicto en 443); preservar `CONFIG_ENCRYPTION_KEY` + dump de `unified-db` | Ejecutar cuando el usuario tenga la tarjeta; antes, cerrar features pendientes |
 | 2026-12-12 | F09 | ✅ **COMPLETADO** - `backup.sh`/`restore.sh`/`verify-backup.sh` + wrappers `.ps1`: dumps PG, Redis BGSAVE, volúmenes AIOStreams/AIOMetadata, envs/certs, checksum SHA256, cifrado age, retención 30 días, restic remoto, alertas Telegram, systemd timer y restore `--dry-run` | `age`/`restic` no están instalados por defecto; se documentó la instalación | Excluir por defecto Comet/MediaFusion (6.5 GB + 1 GB de caché); backup lean medido: **76 MB en 19 s**; `--all-dbs` para incluirlas | Probar restore en la VPS al migrar; configurar B2/age |
 | 2026-12-12 | F10 | ✅ **COMPLETADO** - heartbeat externo `HEALTHCHECKS_PING_URL` cada 5 min (sin solape, no tumba el proceso), 6 tests nuevos, guía de Healthchecks.io/Telegram, SLO/SLI y runbooks `addon-down`/`high-latency` | Falta crear la cuenta Healthchecks.io y configurar el ping real | El check HTTP externo + heartbeat cubren caída de VPS y proceso colgado; Uptime Kuma queda como dashboard interno | Configurar el ping al desplegar; probar `docker stop` y alerta |
+| 2026-12-12 | F13 | 🟡 **CÓDIGO COMPLETO** - `/metrics` con `prom-client` (HTTP + proceso), protegido por `METRICS_TOKEN` (404 sin token, 401 con Bearer inválido), labels por patrón de ruta sin `configId`, 5 tests y guía Grafana Cloud | Falta crear la cuenta Grafana y los dashboards/alertas | Cardinalidad acotada; el scrape no necesita exponer nada extra | Generar `METRICS_TOKEN` y configurar el scrape al desplegar |
 | 2026-12-12 | F17 | ✅ **COMPLETADO** - 7 runbooks (addon-down, high-latency, trakt-rate-limit, cert-expiry, backup-restore, config-revocation, secret-rotation), OpenAPI 3.0 (`docs/api/openapi.yaml`, 16 paths), `docs/02-Arquitectura.md` reescrita y rotación de `CONFIG_ENCRYPTION_KEY` (`rotate-config-key.js` + 4 tests) | Nada | Los runbooks cubren los incidentes reales del stack; la rotación re-cifra sin cambiar los `configId` | Usar los runbooks al migrar y en la primera caída real |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
@@ -85,6 +86,7 @@
 | **F08: cloudflare-tunnel** | 🔀 No se ejecuta: el destino es Oracle + Funnel; Cloudflare queda para cuando haya dominio | — | — | — | Manual | `11-Guia-Oracle-Cloud.md` | ☑ |
 | **F09: automated-backups** | ✅ **DONE** | `master` | push | backups verificados (76 MB, restore full OK) | Restore test + checksum | `04-Backups.md` | ☑ |
 | **F10: external-monitoring** | ✅ **DONE** (código/docs; falta cuenta externa) | `master` | push | 6 tests nuevos | Heartbeat test | `12-Monitoreo-Externo.md` + runbooks | ☑ |
+| **F13: observability-metrics** | 🟡 **DONE código** (falta Grafana Cloud) | `master` | push | 5 tests nuevos (211 total) | `/metrics` 200/401/404 | `13-Metricas-Prometheus.md` | ☑ |
 | **F17: runbooks-docs** | ✅ **DONE** | `master` | push | 7 runbooks + OpenAPI + arquitectura | OpenAPI/YAML válido | `runbooks/`, `api/openapi.yaml` | ☑ |
 
 ### FASE C — PRODUCTO
@@ -122,7 +124,7 @@
 | 1 (12-18 Dic) | F01, F02 | 2 | 0 (93 existentes) | — | 0 | 1 (Comet DB) |
 | 2 (19-25 Dic) | F03, F04, F06 | 3 (F03, F04, F06) | 99 | +7 pp | 0 | 1 (CI billing) |
 | 3 (26 Dic-1 Ene) | F05, F07/F08 | 1 (F05) | 0 | 63.5% | 0 | 0 |
-| 4 (2-8 Ene) | F09, F10, F17 | **3 (F09, F10, F17)** | 10 | +0.4 pp (70.9%) | 0 | 0 |
+| 4 (2-8 Ene) | F09, F10, F13, F17 | **3+1 (F09, F10, F13 código, F17)** | 15 | +0.9 pp (71.4%) | 0 | 0 |
 
 ---
 

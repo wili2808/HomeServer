@@ -830,11 +830,21 @@ y ~1 GB que se repueblan). El backup lean pesa **76 MB y tarda ~19 s**; con
 | `src/lib/reencrypt.js` + `scripts/rotate-config-key.js` | Rotación de `CONFIG_ENCRYPTION_KEY` re-cifrando sin cambiar los `configId` (dry-run + transacción) |
 | `tests/reencrypt.test.js` | 4 tests de re-cifrado |
 
+### F13 — Métricas Prometheus (código)
+
+| Archivo | Cambio |
+|---|---|
+| `src/metrics.js` | `prom-client` con `homeserver_http_requests_total`, histograma de duración y métricas de proceso |
+| `src/app.js` | `/metrics` protegido con `METRICS_TOKEN` (404 sin token, 401 con Bearer inválido); labels por patrón de ruta |
+| `tests/metrics.test.js` | 5 tests (deshabilitado, 401, 200, cardinalidad, request exitoso) |
+| `docs/13-Metricas-Prometheus.md` | Scrape de Grafana Cloud, PromQL y alertas |
+
 ### Validación
 
-- `npm test`: **202 passed + 4 skipped** (206 total); coverage 70.9% líneas.
+- `npm test`: **207 passed + 4 skipped** (211 total); coverage 71.4% líneas.
 - `npm run lint`: limpio.
 - OpenAPI parseado (16 paths, 4 schemas).
+- Imagen Docker reconstruida con `prom-client`.
 
 ### Pendiente
 

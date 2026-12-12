@@ -26,6 +26,7 @@ import catalogRouter from './routes/catalog.js';
 import metaRouter from './routes/meta.js';
 import streamRouter from './routes/stream.js';
 import traktSyncRouter from './routes/trakt-sync.js';
+import { metricsMiddleware, handleMetrics } from './metrics.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -140,6 +141,9 @@ export function createApp() {
     return parts.join('/') || '/';
   };
 
+  // Métricas Prometheus: etiquetas con patrón de ruta (sin configId).
+  app.use(metricsMiddleware(safePath));
+
   app.use((req, res, next) => {
     if (process.env.NODE_ENV === 'test') return next();
     const started = Date.now();
@@ -205,6 +209,10 @@ export function createApp() {
       version: VERSION
     });
   });
+
+  // ─── Métricas ───────────────────────────────────────
+  // Deshabilitado sin METRICS_TOKEN; con token exige Bearer.
+  app.get('/metrics', (req, res) => handleMetrics(req, res, safeEqual));
 
   // ─── Manifest ───────────────────────────────────────
   app.get('/manifest.json', (req, res) => {

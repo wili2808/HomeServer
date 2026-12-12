@@ -343,7 +343,7 @@ generar carga innecesaria.
 | OPS-17 | Volúmenes `external` requieren creación manual | `media.yml:173-179` | Script `make bootstrap` que cree red y volúmenes |
 | OPS-18 | HTTPS local con cert de `local-ip.co` vence 2026-12-22 | docs/06, `setup-local-https.ps1` | Renovación automática o migrar a Túnel/Tailscale con TLS gestionado |
 | OPS-19 | ~~Sin backups del addon (tokens/config)~~ ✅ Resuelto (F09) | `scripts/backup.sh` respalda unified-db, Redis, volúmenes y `.env*` con cifrado age | Backup diario + verificación mensual (`04-Backups.md`) |
-| OPS-20 | Sin observabilidad | logs a `data/unified/*.log` | Logs JSON (pino), métricas Prometheus, alertas en Uptime Kuma/Healthchecks |
+| OPS-20 | ~~Sin observabilidad~~ 🟡 Parcial (F10+F13) | logs + `/metrics` Prometheus protegido + heartbeat | Completar dashboards/alertas en Grafana Cloud |
 
 ---
 

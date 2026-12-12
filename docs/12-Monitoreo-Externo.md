@@ -164,6 +164,19 @@ Registrar el resultado (fecha, alerta recibida sí/no, tiempo hasta la alerta).
 
 ---
 
+## 5.4 Métricas Prometheus (opcional)
+
+El addon expone `/metrics` protegido con `METRICS_TOKEN` (Bearer). Cubre RPS,
+latencia y errores HTTP, además de métricas de proceso. Configuración y
+dashboards: [`docs/13-Metricas-Prometheus.md`](13-Metricas-Prometheus.md).
+
+| Capa | Herramienta | Qué aporta |
+|---|---|---|
+| Disponibilidad | Healthchecks.io | Alerta si el addon/VPS se cae |
+| Detalle | Prometheus/Grafana Cloud | RPS, p95/p99, error rate, memoria |
+
+---
+
 ## 6. Runbooks
 
 - [`docs/runbooks/`](runbooks/README.md) — índice completo.

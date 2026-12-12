@@ -599,23 +599,34 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 **Objetivo:** Métricas Prometheus (`/metrics`) + Grafana Cloud dashboards
 
 #### Checklist
-- [ ] **Prom Client:** `prom-client` en `src/metrics.js`
-  - Counters: `http_requests_total{method,route,status}`, `stream_requests_total{source,status}`, `cache_hits_total{layer,type}`, `trakt_api_calls_total{endpoint,status}`, `errors_total{type}`
-  - Histograms: `http_request_duration_seconds{method,route}`, `stream_latency_seconds{source}`, `cache_latency_seconds{layer}`
-  - Gauges: `active_configs`, `redis_connected`, `postgres_connected`, `memory_usage_bytes`
-- [ ] **Endpoint:** `GET /metrics` (expuesto en `:3334`, scrapeable por Prometheus)
-- [ ] **Grafana Cloud:** Crear dashboards (importar JSON):
-  - **Overview:** RPS, latency p50/p95/p99, error rate, active configs
+- [x] **Prom Client:** `prom-client` en `src/metrics.js`
+  - Counters: `homeserver_http_requests_total{method,route,status}`
+  - Histograms: `homeserver_http_request_duration_seconds{method,route,status}`
+  - Gauges/counters de proceso: `homeserver_process_*` (CPU, memoria, event loop, GC)
+  - `stream_*`/`cache_*`/`trakt_*` quedan cubiertos por logs y por la latencia HTTP (se pueden agregar después)
+- [x] **Endpoint:** `GET /metrics` con `Authorization: Bearer <METRICS_TOKEN>`; 404 si el token está vacío
+- [ ] **Grafana Cloud:** Crear dashboards (documentado en `docs/13-Metricas-Prometheus.md`; falta la cuenta):
+  - **Overview:** RPS, latency p50/p95/p99, error rate
   - **Streams:** Latencia por fuente (Comet/MediaFusion/AIOStreams), cache hit ratio, fallback rate
   - **Trakt/TMDB:** API calls, rate limit hits, latency
   - **System:** Memory, CPU, Redis/Postgres connections
-- [ ] **Alertas Grafana:** Error rate > 5% 5m, p99 latency > 5s 5m, active configs drop > 50%
+- [ ] **Alertas Grafana:** Error rate > 5% 5m, p99 latency > 5s 5m (expresiones documentadas)
 
 #### Criterios de Aceptación
-- `curl http://localhost:3334/metrics` → métricas Prometheus válidas
-- Dashboards Grafana Cloud muestran datos en tiempo real
-- Alertas disparan en condiciones de test (inyectar errores/latencia)
-- Cardinalidad controlada (labels: route, source, status — NO user_id, configId)
+- [x] `curl -H 'Authorization: Bearer ...' http://localhost:3334/metrics` → métricas Prometheus válidas
+- [ ] Dashboards Grafana Cloud muestran datos en tiempo real
+- [ ] Alertas disparan en condiciones de test (inyectar errores/latencia)
+- [x] Cardinalidad controlada (labels: method, route, status — NO configId ni tokens)
+
+#### 📝 Registro de Ejecución — 2026-12-12
+
+| Validación | Resultado |
+|------------|-----------|
+| `/metrics` sin token | ✅ 404 (deshabilitado) |
+| `/metrics` con token incorrecto | ✅ 401 |
+| `/metrics` con Bearer correcto | ✅ 200 `text/plain` + `homeserver_http_requests_total` |
+| Cardinalidad | ✅ test confirma `/c/:configId/manifest.json` y que el ID no aparece |
+| Tests | ✅ 5 tests nuevos (`tests/metrics.test.js`) |
 
 #### Tests Requeridos
 - `tests/metrics.test.js`: counters incrementan, histograms registran, labels correctos
