@@ -4,12 +4,12 @@
 # Node 22 (LTS), usuario no-root, healthcheck y sin dependencias de build.
 # El lockfile se versiona para que `npm ci` sea reproducible.
 
-FROM node:22-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-FROM node:22-alpine AS prod
+FROM node:25-alpine AS prod
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3334
