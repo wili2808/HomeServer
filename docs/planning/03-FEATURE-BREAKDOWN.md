@@ -195,33 +195,40 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 **Base:** Código ya implementado en auditoría (Bloques 3, 7), falta deploy y validación
 
 #### Checklist
-- [ ] **HMAC Actions:** Verificar `src/lib/actions.js` implementa `signActionUrl(configId, action, params)` y `verifyActionSignature(req)` con `ACTION_SECRET`, expiración 10 min
-- [ ] **Proteger `/configure`:** Middleware `requireConfigureAccess` en `src/app.js` valida `CONFIGURE_TOKEN` via header `X-Configure-Token` o cookie HttpOnly `configure_token`
-- [ ] **Cerrar `/auth/trakt/refresh`:** Requerir firma HMAC o eliminar endpoint público
-- [ ] **SSRF Mitigation:** En `src/routes/stream.js` ignorar `cometUrl`/`mediafusionUrl`/`AIOSTREAMS_URL` de config usuario; usar SOLO `process.env.COMET_URL` etc. (variables servidor)
-- [ ] **Helmet + CSP:** Verificar `src/app.js` tiene `helmet({ contentSecurityPolicy: { directives: {...} } })` sin `upgrade-insecure-requests` (LAN HTTP)
-- [ ] **Rate Limit:** `express-rate-limit` en `/configure`, `/auth/*`, `/api/*` (120 req/min), body limit 256kb
-- [ ] **Cookie Security:** `configure_token` cookie: `HttpOnly`, `Secure` (solo HTTPS), `SameSite: 'lax'`, `maxAge: 12h`
-- [ ] **Error Handling:** No exponer stack traces ni mensajes internos en producción (`NODE_ENV=production`)
-- [ ] **Trust Proxy:** `app.set('trust proxy', 1)` SOLO si `TRUST_PROXY=1` (detrás de Caddy/Cloudflare/Tailscale)
+- [x] **HMAC Actions:** `src/lib/actions.js` firma cada URL de acción con HMAC-SHA256 (`signAction`/`verifyAction`, comparación en tiempo constante) y `ACTION_SECRET`. TTL configurable con `ACTION_TTL_SECONDS`; se subió el default a **7 días** porque Stremio reutiliza la lista de streams y con 10 min los botones daban 403 "expired". Sigue siendo un enlace firmado y ligado a la config.
+- [x] **Proteger `/configure`:** `requireConfigureAccess` valida `CONFIGURE_TOKEN` por header `X-Configure-Token`, cookie HttpOnly o `?token=` (se canjea por cookie y redirige).
+- [x] **Cerrar `/auth/trakt/refresh`:** exige `CONFIGURE_TOKEN`; usa siempre `TRAKT_CLIENT_ID`/`TRAKT_CLIENT_SECRET` del servidor (ignora credenciales del body) y devuelve 502 genérico sin filtrar `err.message`. `/exchange`, `/diagnose` y `/setup` también quedaron protegidos.
+- [x] **SSRF Mitigation:** `cometUrl`/`mediafusionUrl` de la config sólo se usan si `ALLOW_BACKEND_OVERRIDE=true` (default `false`); en caso contrario se usan `COMET_URL`/`MEDIAFUSION_URL`/`AIOSTREAMS_URL` del servidor.
+- [x] **Helmet + CSP:** CSP con `default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, sin `upgrade-insecure-requests` (la LAN usa HTTP en 3334).
+- [x] **Rate Limit:** global 600/min, `/configure` 60/min, `/auth/*` 30/min y `/api/*` 120/min (`API_RATE_LIMIT_MAX`); body limit 256 kb.
+- [x] **Cookie Security:** `configure_token` con `HttpOnly`, `SameSite=lax`, `Secure` cuando la request es HTTPS y `maxAge` 12 h.
+- [x] **Error Handling:** 500 genérico sin stack ni detalles internos; JSON inválido → 400 y payload grande → 413.
+- [x] **Trust Proxy:** `trust proxy` sólo con `TRUST_PROXY=1` (Caddy/Cloudflare/Tailscale).
 
 #### Criterios de Aceptación
-- `GET /c/{id}/trakt-action?action=watched&imdbId=tt123&sig=...&exp=...` → 200 si firma válida y no expirada
+- `GET /c/{id}/trakt-action?action=watched&imdbId=tt123&sig=...&exp=...` → 200/302 si firma válida y no expirada
 - Manipulación de `sig` o `exp` → 403
-- Expiración > 10 min → 403
+- Enlace expirado (`exp` en el pasado) → 403 (TTL default 7 días, ajustable)
 - `/configure` sin token → 401
-- `/auth/trakt/refresh` sin firma → 403/404
-- Request a `http://169.254.169.254` via config → bloqueado (usa env vars servidor)
-- Headers CSP presentes en `/configure`
-- Rate limit activa tras 120 req/min
+- `/auth/trakt/refresh` sin `CONFIGURE_TOKEN` → 401
+- Request a `http://169.254.169.254` via config → ignorada; se usa la env del servidor
+- Headers CSP/nosniff presentes y sin `X-Powered-By`
+- Rate limit de `/api/*` activa tras 120 req/min (429 + `Retry-After`)
 
 #### Tests Requeridos (Validar `tests/actions.test.js`, `tests/app.test.js`, `tests/security.test.js` existentes)
-- [ ] HMAC sign/verify round-trip
-- [ ] Expiración y replay protection
-- [ ] `/configure` auth: header, cookie, missing → 401
-- [ ] SSRF: config con URL interna → ignorada, usa env var
-- [ ] CSP headers en respuesta
-- [ ] Rate limit headers (`X-RateLimit-Limit`, `Retry-After`)
+- [x] HMAC sign/verify round-trip
+- [x] Expiración (firma pasada → 403) y manipulación de firma
+- [x] `/configure` auth: header, cookie, `?token=`, missing → 401
+- [x] SSRF: config con URL interna → ignorada, usa env var
+- [x] CSP/headers de seguridad en respuesta
+- [x] Rate limit (`RateLimit` + `Retry-After`)
+
+#### Ejecución (2026-12-12) — ✅ Completada
+- `src/app.js`: limiter propio de `/api` (`API_RATE_LIMIT_MAX`, default 120/min); errores de body parser 400/413; el 500 sigue siendo genérico.
+- `src/auth/trakt.js`: `/refresh` y `/exchange` usan sólo credenciales del servidor, devuelven errores genéricos y loguean el detalle; `/diagnose` y `/setup` exigen `CONFIGURE_TOKEN`; `/login` ignora `client_id` arbitrario por query.
+- SSRF: `resolveBackend` sólo acepta `cometUrl`/`mediafusionUrl` con `ALLOW_BACKEND_OVERRIDE=true` (default `false`); AIOStreams sólo desde `AIOSTREAMS_URL`.
+- Tests nuevos: `tests/security-hardening.test.js` (auth, headers, acciones, SSRF, errores) y `tests/rate-limit.test.js` (429 + `Retry-After`). Suite: **192 passed / 4 skipped**, cobertura **70.5% lines**.
+- Verificado en vivo: `/configure` 401 sin token, 200 con cookie; CSP/nosniff presentes; `/api/config` 401 sin token; rate limit activo.
 
 #### Archivos Afectados
 - `src/lib/actions.js` (verificar)

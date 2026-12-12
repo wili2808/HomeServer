@@ -41,6 +41,7 @@ const TRUST_PROXY = process.env.TRUST_PROXY;
 const rateLimitMax = intEnv('RATE_LIMIT_MAX', 600, { min: 30 });
 const authRateLimitMax = intEnv('AUTH_RATE_LIMIT_MAX', 30, { min: 10 });
 const configureRateLimitMax = intEnv('CONFIGURE_RATE_LIMIT_MAX', 60, { min: 5 });
+const apiRateLimitMax = intEnv('API_RATE_LIMIT_MAX', 120, { min: 10 });
 const CONFIGURE_TOKEN = process.env.CONFIGURE_TOKEN || '';
 
 /**
@@ -165,6 +166,16 @@ export function createApp() {
     message: { error: 'Too many requests' }
   }));
 
+  // Límite propio para la API de configuración: no necesita el mismo caudal que
+  // los endpoints del addon (catálogo/streams) y es la superficie más sensible.
+  app.use('/api', rateLimit({
+    windowMs: 60_000,
+    limit: apiRateLimitMax,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many API requests' }
+  }));
+
   app.use(express.json({ limit: '256kb' }));
   app.use(express.static(publicDir, {
     maxAge: '1h',
@@ -263,6 +274,15 @@ export function createApp() {
     // con tokens (access_token, tmdbKey, aiostreamsB64...).
     console.error(`[ERROR] ${req.method} ${safePath(req)}: ${err.message}`);
     if (res.headersSent) return;
+
+    // Errores del body parser: 400/413 en vez de un 500 genérico.
+    if (err.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: 'Invalid JSON' });
+    }
+    if (err.type === 'entity.too.large' || err.status === 413) {
+      return res.status(413).json({ error: 'Payload too large' });
+    }
+
     res.status(500).json({ error: 'Internal server error' });
   });
 

@@ -714,7 +714,7 @@ No corre por defecto ni en CI: sin `LIVE_API_TESTS` los 4 tests quedan
 GitHub Actions corre en cada push/PR (`.github/workflows/ci.yml`):
 
 1. `gitleaks` sobre el historial completo (falla si aparece un secreto).
-2. `npm ci` + lint + **177 tests** con cobertura (artifact).
+2. `npm ci` + lint + **192 tests** con cobertura (artifact).
 3. `npm audit --omit=dev --audit-level=critical`.
 4. Build de la imagen + **Trivy** (falla en HIGH/CRITICAL, `ignore-unfixed`).
 5. **SBOM** SPDX con Syft (artifact).

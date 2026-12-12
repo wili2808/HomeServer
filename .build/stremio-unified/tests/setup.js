@@ -14,3 +14,5 @@ process.env.CONFIG_ENCRYPTION_KEY = '0123456789abcdef'.repeat(4);
 process.env.TRUST_PROXY = '0';
 process.env.RATE_LIMIT_MAX = '10000';
 process.env.AUTH_RATE_LIMIT_MAX = '10000';
+process.env.API_RATE_LIMIT_MAX = '10000';
+process.env.CONFIGURE_RATE_LIMIT_MAX = '10000';

@@ -10,9 +10,9 @@
 | Métrica | Valor Actual | Target | Tendencia |
 |---------|--------------|--------|-----------|
 | **Fase Actual** | A — Sanear | A completa Semana 2 | 🟡 En progreso |
-| **Features Completadas** | 5 / 17 (F01, F02, F03, F05, F06) | 17 | 🟡 |
-| **Tests Totales** | **177** | 270+ | 📈 +84 (F03+F06) |
-| **Coverage Global** | 68.5% lines | ≥ 80% | 📈 |
+| **Features Completadas** | 6 / 17 (F01, F02, F03, F04, F05, F06) | 17 | 🟡 |
+| **Tests Totales** | **192** | 270+ | 📈 +99 (F03+F04+F06) |
+| **Coverage Global** | 70.5% lines | ≥ 80% | 📈 |
 | **Security Gates** | 3/6 Pass (gitleaks, Trivy, SEC-01) | 6/6 Pass | 🟡 |
 | **CI/CD Pipeline** | Completo (GHCR bloqueado por billing) | Completo + Release | 🟡 |
 | **Deploy Status** | Local LAN only | Tailscale/Cloudflare + VPS | 🔴 |
@@ -32,6 +32,7 @@
 | 2026-12-10 | F05 | ✅ **COMPLETADO** - CI con gitleaks, lint, 155 tests+cobertura, audit, build, Trivy (0 HIGH/CRITICAL), SBOM y push GHCR; Dependabot semanal | Trivy detectó 35 HIGH/CRITICAL en `npm`/`corepack` de la imagen base | Eliminar npm/npx/corepack del runtime (no se usan) → 0 vulns | Push y validar primer run; activar branch protection; pasar a **F03** |
 | 2026-12-11 | F05 | Repo hecho **público**. El push de prueba ya disparó el workflow `CI` real (`449203805`, run `48706483138`), pero ambos jobs fallaron en 3 s sin ejecutar steps: **"The job was not started because your account is locked due to a billing issue."** GHCR sigue sin paquete (404) | Cuenta de GitHub bloqueada por facturación (no es el workflow) | Usuario: regularizar billing en <https://github.com/settings/billing> y relanzar el run | `CI` verde + imagen publicada en GHCR |
 | 2026-12-11 | F03 | ✅ **COMPLETADO** - configId 128 bits + AES-256-GCM en PostgreSQL dedicado (`unified-db`); API `/api/config`; rutas `/c/:id`; legacy con `Deprecation`; `/configure` guarda en servidor; migrador `npm run migrate:config`; 22 tests nuevos (177 total, 68.5% lines) | Sin tarjeta para destrabar billing de GitHub Actions (no afecta F03) | Fallback en memoria sólo para tests; en producción se exige Postgres. Caché de lectura 60 s + invalidación por `cfg_<id>_*` | Validar en Stremio con el enlace nuevo; seguir con **F04 (security-hardening)** |
+| 2026-12-12 | F04 | ✅ **COMPLETADO** - `/api` limitado a 120 req/min; `/refresh` y `/exchange` sólo con credenciales del servidor y errores genéricos; `/diagnose` y `/setup` protegidos; SSRF bloqueado salvo override explícito; JSON inválido 400 y payload grande 413; 15 tests nuevos (192 total, 70.5% lines) | Billing de GitHub sigue bloqueado (se usa `scripts/ci-local.ps1`) | TTL de acciones en 7 días (no 10 min) por caché de Stremio; sigue firmado y atado a la config | Renovar cert `local-ip.co` antes del 22/12; seguir con **F07 (Tailscale)** |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
 | 2026-12-14 | | | | | |
@@ -68,7 +69,7 @@
 | **F01: security-github-cleanup** | ✅ **DONE** | `master` (commit `2f57307`) | pushed | n/a (no test) | 0 | — | 01-LIMPIEZA... | ☑ |
 | **F02: dockerize-unified-addon** | ✅ **DONE** | `master` | pushed (`11ef4e1`) | smoke OK (build+health+HTTPS) | 93 existentes | — | compose/unified.yml, 08-Guia | ☑ |
 | **F03: config-server-side** | ✅ **DONE** | `master` | pushed (cierre F03) | tests locales OK (CI bloqueado por billing) | **22** | 68.5% lines | crypto, config-server, 08-Guia | ☑ |
-| **F04: security-hardening** | ⬜ Not Started | — | — | — | 25 | — | actions, ssrf, csp | ☐ |
+| **F04: security-hardening** | ✅ **DONE** | `master` | pushed (cierre F04) | tests locales OK (CI bloqueado por billing) | **15** | 70.5% lines | actions, ssrf, csp | ☑ |
 | **F05: ci-cd-pipeline** | ✅ **DONE** | `master` | push pendiente | YAML OK; 1er run pendiente | 0 | — | ci.yml, dependabot | ☑ |
 | **F06: contract-tests** | ✅ **DONE** | `master` | pushed (`f8257f3`) | ✅ 62 contract + 4 skipped | **62** | — | tests/contract, 08-Guia | ☑ |
 
@@ -104,7 +105,7 @@
 | 3 | ~~CI/CD incompleto (falta Trivy, SBOM, Sign, Release)~~ | F05 | — | 2026-11-19 | Completar `.github/workflows/ci.yml` | ☑ (2026-12-10) |
 | 4 | ~~Config en URL (SEC-01)~~ | F03 | — | 2026-11-19 | Implementar configId + AES-GCM | ☑ (2026-12-11) |
 | 5 | Cert `local-ip.co` vence 2026-12-22 | F07 | — | 2026-11-19 | Renovar o migrar a Tailscale | ☐ |
-| 6 | **Cuenta de GitHub bloqueada por facturación**: los jobs del `CI` (run `48706483138`) fallan en 3 s sin ejecutar steps con `The job was not started because your account is locked due to a billing issue`. Por eso tampoco hay imagen en GHCR (404) | F05 | Usuario | 2026-12-11 | Abrir ticket en GitHub Support (texto en `05-CI-CD-PIPELINE.md`) y, mientras tanto, correr `scripts/ci-local.ps1` (validado: gitleaks 0, 177 tests, Trivy 0 HIGH/CRITICAL) | 🟡 |
+| 6 | **Cuenta de GitHub bloqueada por facturación**: los jobs del `CI` (run `48706483138`) fallan en 3 s sin ejecutar steps con `The job was not started because your account is locked due to a billing issue`. Por eso tampoco hay imagen en GHCR (404) | F05 | Usuario | 2026-12-11 | Abrir ticket en GitHub Support (texto en `05-CI-CD-PIPELINE.md`) y, mientras tanto, correr `scripts/ci-local.ps1` (validado: gitleaks 0, 192 tests, Trivy 0 HIGH/CRITICAL) | 🟡 |
 
 ---
 
@@ -113,7 +114,7 @@
 | Semana | Features Planificadas | Features Done | Tests Añadidos | Coverage Δ | Bugs Introducidos | Bugs Cerrados |
 |--------|----------------------|---------------|----------------|------------|-------------------|---------------|
 | 1 (12-18 Dic) | F01, F02 | 2 | 0 (93 existentes) | — | 0 | 1 (Comet DB) |
-| 2 (19-25 Dic) | F03, F04, F06 | 1 (F06) | 62 | — | 0 | 0 |
+| 2 (19-25 Dic) | F03, F04, F06 | 3 (F03, F04, F06) | 99 | +7 pp | 0 | 1 (CI billing) |
 | 3 (26 Dic-1 Ene) | F05, F07/F08 | 1 (F05) | 0 | 63.5% | 0 | 0 |
 | 4 (2-8 Ene) | F09, F10 | 0 | 0 | 0% | 0 | 0 |
 
@@ -124,8 +125,8 @@
 | Prioridad | Acción | Feature | Estimación | Responsable | Due |
 |-----------|--------|---------|------------|-------------|-----|
 | **1** | **Usuario:** abrir ticket en GitHub Support por el bloqueo de billing (sin tarjeta) y relanzar el `CI`; mientras tanto usar `scripts/ci-local.ps1` | F05 | 10 min | Usuario | Hoy |
-| **2** | Reconfigurar Stremio con el enlace nuevo `/c/<configId>/` (PC + TV) y revocar el enlace viejo | F03 | 10 min | Usuario | Hoy |
-| **3** | Iniciar **F04 (security-hardening)**: `/auth/trakt/refresh`, HMAC, CSP, SSRF y rate limits | F04 | 12-16 h | — | Próximo |
+| **2** | Renovar el certificado `local-ip.co` antes del **22/12** o desplegar **F07 (Tailscale)** con cert automático | F07 | 30 min | Usuario | Antes del 22/12 |
+| **3** | Iniciar **F07 (Tailscale)**: acceso fuera de la LAN con HTTPS válido y sin abrir puertos | F07 | 4-6 h | — | Próximo |
 
 ---
 
@@ -146,7 +147,7 @@
 | Hito | Target Date | Criterio | Estado |
 |------|-------------|----------|--------|
 | **M1: Repo GitHub-Safe** | 2026-12-12 | F01 Done (secrets rotados, historia limpia, lockfile, gitleaks 0) | ✅ (2026-12-10) |
-| **M2: Addon Dockerizado + Hardened** | 2026-12-15 | F02+F04 Done (build, scan, security tests pass) | ⬜ |
+| **M2: Addon Dockerizado + Hardened** | 2026-12-15 | F02+F04 Done (build, scan, security tests pass) | ✅ (2026-12-12) |
 | **M3: Config Server-Side** | 2026-12-20 | F03 Done (configId, encrypt, legacy, revoke, tests) | ✅ (2026-12-11) |
 | **M4: CI/CD Completo** | 2026-12-22 | F05+F06 Done (pipeline verde, contract tests, sbom, sign) | 🟡 (F05+F06 done; falta 1er run + cosign) |
 | **M5: Fase A Completa** | 2026-12-23 | **Todos M1-M4 + Quality Gates A1-A10 Pass** | ⬜ |

@@ -333,7 +333,9 @@ export async function getValidTokens(configId) {
 }
 
 router.get('/login', async (req, res) => {
-  const clientId = req.query.client_id || TRAKT_CLIENT_ID;
+  // El client_id es siempre el del servidor: aceptar uno arbitrario por query
+  // permitía iniciar un OAuth con otra app y confundir el callback.
+  const clientId = TRAKT_CLIENT_ID;
   if (!clientId) {
     return res.status(400).send('Missing TRAKT_CLIENT_ID');
   }
@@ -363,8 +365,8 @@ router.get('/login', async (req, res) => {
   res.redirect(authUrl);
 });
 
-router.get('/diagnose', async (req, res) => {
-  const clientId = req.query.client_id || TRAKT_CLIENT_ID;
+router.get('/diagnose', requireConfigureToken, async (req, res) => {
+  const clientId = TRAKT_CLIENT_ID;
   if (!clientId) {
     return res.status(400).json({ ok: false, error: 'Missing TRAKT_CLIENT_ID' });
   }
@@ -577,15 +579,18 @@ router.get('/device/poll', async (req, res) => {
 });
 
 router.post('/refresh', requireConfigureToken, async (req, res) => {
-  const { refresh_token, client_id, client_secret } = req.body;
+  const { refresh_token } = req.body;
   if (!refresh_token) {
     return res.status(400).json({ error: 'Missing refresh_token' });
   }
   try {
-    const tokens = await refreshTokenInDb(refresh_token, client_id, client_secret);
+    // Las credenciales de la app son las del servidor: no se aceptan
+    // client_id/client_secret desde el body.
+    const tokens = await refreshTokenInDb(refresh_token, TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET);
     res.json({ success: true, tokens });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    console.error(`[TRAKT] refresh failed: ${err.message}`);
+    res.status(502).json({ success: false, error: 'Token refresh failed' });
   }
 });
 
@@ -622,7 +627,7 @@ router.get('/status', async (req, res) => {
   }
 });
 
-router.get('/setup', (req, res) => {
+router.get('/setup', requireConfigureToken, (req, res) => {
   const authUrl = `https://trakt.tv/oauth/authorize?response_type=code&client_id=${TRAKT_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
   res.send(`
     <html><body style="font-family:sans-serif;padding:40px;background:#1a1a1a;color:#e0e0e0">
@@ -655,7 +660,7 @@ router.get('/setup', (req, res) => {
 });
 
 router.post('/exchange', requireConfigureToken, async (req, res) => {
-  const { code, client_id, client_secret } = req.body;
+  const { code } = req.body;
   if (!code) return res.status(400).json({ error: 'Missing code' });
 
   try {
@@ -663,14 +668,14 @@ router.post('/exchange', requireConfigureToken, async (req, res) => {
       method: 'POST',
       body: JSON.stringify({
         code,
-        client_id: client_id || TRAKT_CLIENT_ID,
-        client_secret: client_secret || TRAKT_CLIENT_SECRET,
+        client_id: TRAKT_CLIENT_ID,
+        client_secret: TRAKT_CLIENT_SECRET,
         redirect_uri: REDIRECT_URI,
         grant_type: 'authorization_code'
       })
     });
 
-    const userData = await getUserProfile(data.access_token, client_id || TRAKT_CLIENT_ID);
+    const userData = await getUserProfile(data.access_token, TRAKT_CLIENT_ID);
     const username = userData.user?.username || 'TraktUser';
     const configId = generateConfigId();
     const expiresAt = Date.now() + (data.expires_in * 1000);
@@ -697,7 +702,8 @@ router.post('/exchange', requireConfigureToken, async (req, res) => {
       storage: HAS_DB ? 'db' : 'url'
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    console.error(`[TRAKT] exchange failed: ${err.message}`);
+    res.status(502).json({ success: false, error: 'Token exchange failed' });
   }
 });
 
