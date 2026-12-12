@@ -127,7 +127,7 @@ export function createApp() {
   // 404, enmascaramos el primer segmento si no es una ruta conocida.
   const KNOWN_ROOTS = new Set([
     'health', 'auth', 'api', 'configure', 'manifest.json',
-    'meta', 'catalog', 'stream', 'trakt-action'
+    'meta', 'catalog', 'stream', 'trakt-action', 'metrics'
   ]);
   const safePath = req => {
     if (req.route?.path) return `${req.baseUrl || ''}${req.route.path}`;
