@@ -98,7 +98,8 @@ HomeServer/
 │   ├── 04-Backups.md
 │   ├── 05-Seguridad.md
 │   ├── 08-Guia-Server.md
-│   └── 09-Auditoria.md
+│   ├── 09-Auditoria.md
+│   └── 11-Guia-Oracle-Cloud.md
 ├── .github/                    # GitHub Actions (futuro)
 ├── .build/                     # Dockerfiles personalizados (build local)
 │   ├── stremio-unified/        #   addon unificado (Node/Express + Dockerfile)
@@ -131,6 +132,7 @@ docker compose -f compose/docker-compose.yml up -d --build
 ```
 
 > Guía completa (arranque, URLs, tests, troubleshooting): [`docs/08-Guia-Server.md`](docs/08-Guia-Server.md).
+> Migración planificada a VPS gratuita: [`docs/11-Guia-Oracle-Cloud.md`](docs/11-Guia-Oracle-Cloud.md).
 
 ---
 

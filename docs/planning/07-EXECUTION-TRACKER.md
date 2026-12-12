@@ -15,7 +15,7 @@
 | **Coverage Global** | 70.5% lines | ≥ 80% | 📈 |
 | **Security Gates** | 3/6 Pass (gitleaks, Trivy, SEC-01) | 6/6 Pass | 🟡 |
 | **CI/CD Pipeline** | Completo (GHCR bloqueado por billing) | Completo + Release | 🟡 |
-| **Deploy Status** | Local LAN only | Tailscale/Cloudflare + VPS | 🔴 |
+| **Deploy Status** | Local LAN only (guía Oracle lista) | Oracle VPS + Tailscale Funnel | 🟡 |
 | **Blockers Activos** | 2 (cert, billing GitHub) | 0 | 🔴 |
 
 ---
@@ -33,6 +33,7 @@
 | 2026-12-11 | F05 | Repo hecho **público**. El push de prueba ya disparó el workflow `CI` real (`449203805`, run `48706483138`), pero ambos jobs fallaron en 3 s sin ejecutar steps: **"The job was not started because your account is locked due to a billing issue."** GHCR sigue sin paquete (404) | Cuenta de GitHub bloqueada por facturación (no es el workflow) | Usuario: regularizar billing en <https://github.com/settings/billing> y relanzar el run | `CI` verde + imagen publicada en GHCR |
 | 2026-12-11 | F03 | ✅ **COMPLETADO** - configId 128 bits + AES-256-GCM en PostgreSQL dedicado (`unified-db`); API `/api/config`; rutas `/c/:id`; legacy con `Deprecation`; `/configure` guarda en servidor; migrador `npm run migrate:config`; 22 tests nuevos (177 total, 68.5% lines) | Sin tarjeta para destrabar billing de GitHub Actions (no afecta F03) | Fallback en memoria sólo para tests; en producción se exige Postgres. Caché de lectura 60 s + invalidación por `cfg_<id>_*` | Validar en Stremio con el enlace nuevo; seguir con **F04 (security-hardening)** |
 | 2026-12-12 | F04 | ✅ **COMPLETADO** - `/api` limitado a 120 req/min; `/refresh` y `/exchange` sólo con credenciales del servidor y errores genéricos; `/diagnose` y `/setup` protegidos; SSRF bloqueado salvo override explícito; JSON inválido 400 y payload grande 413; 15 tests nuevos (192 total, 70.5% lines) | Billing de GitHub sigue bloqueado (se usa `scripts/ci-local.ps1`) | TTL de acciones en 7 días (no 10 min) por caché de Stremio; sigue firmado y atado a la config | Renovar cert `local-ip.co` antes del 22/12; seguir con **F07 (Tailscale)** |
+| 2026-12-12 | Oracle (plan) | ✅ **GUÍA CREADA** - `docs/11-Guia-Oracle-Cloud.md`: cuenta/región São Paulo, `VM.Standard.A1.Flex` 2 OCPU/12 GB, Ubuntu 24.04 ARM, Docker, migración de `unified-db` + volúmenes, Tailscale Funnel, alternativa Caddy + `sslip.io`, backups, rollback y troubleshooting | Falta tarjeta para verificar Oracle; capacidad ARM no garantizada; cuenta GitHub sigue bloqueada | Funnel como HTTPS inicial sin dominio; stack mínimo `compose/vps.yml` (sin Caddy para evitar conflicto en 443); preservar `CONFIG_ENCRYPTION_KEY` + dump de `unified-db` | Ejecutar cuando el usuario tenga la tarjeta; antes, cerrar features pendientes |
 | 2026-12-12 | | | | | |
 | 2026-12-13 | | | | | |
 | 2026-12-14 | | | | | |
@@ -106,6 +107,7 @@
 | 4 | ~~Config en URL (SEC-01)~~ | F03 | — | 2026-11-19 | Implementar configId + AES-GCM | ☑ (2026-12-11) |
 | 5 | Cert `local-ip.co` vence 2026-12-22 | F07 | — | 2026-11-19 | Renovar o migrar a Tailscale | ☐ |
 | 6 | **Cuenta de GitHub bloqueada por facturación**: los jobs del `CI` (run `48706483138`) fallan en 3 s sin ejecutar steps con `The job was not started because your account is locked due to a billing issue`. Por eso tampoco hay imagen en GHCR (404) | F05 | Usuario | 2026-12-11 | Abrir ticket en GitHub Support (texto en `05-CI-CD-PIPELINE.md`) y, mientras tanto, correr `scripts/ci-local.ps1` (validado: gitleaks 0, 192 tests, Trivy 0 HIGH/CRITICAL) | 🟡 |
+| 7 | **Migración Oracle pendiente**: falta tarjeta para verificar la cuenta y la capacidad ARM Always Free no está garantizada en São Paulo | Migración VPS | Usuario | 2026-12-12 | Seguir `docs/11-Guia-Oracle-Cloud.md`; si aparece "Out of capacity", reintentar o crear 1 OCPU/6 GB y redimensionar | ☐ |
 
 ---
 
@@ -126,7 +128,7 @@
 |-----------|--------|---------|------------|-------------|-----|
 | **1** | **Usuario:** abrir ticket en GitHub Support por el bloqueo de billing (sin tarjeta) y relanzar el `CI`; mientras tanto usar `scripts/ci-local.ps1` | F05 | 10 min | Usuario | Hoy |
 | **2** | Renovar el certificado `local-ip.co` antes del **22/12** o desplegar **F07 (Tailscale)** con cert automático | F07 | 30 min | Usuario | Antes del 22/12 |
-| **3** | Iniciar **F07 (Tailscale)**: acceso fuera de la LAN con HTTPS válido y sin abrir puertos | F07 | 4-6 h | — | Próximo |
+| **3** | Cerrar features pendientes de Fase B (F09 backups, F10 monitoreo); luego ejecutar la **migración Oracle** con `docs/11-Guia-Oracle-Cloud.md` cuando esté la tarjeta | F09/F10/Oracle | 8-12 h | — | Próximo |
 
 ---
 
@@ -203,3 +205,4 @@
 | Auditoría Técnica | `docs/09-Auditoria.md` |
 | Auditoría 2026-11-19 | `docs/10-Auditoria-2026-11-19.md` |
 | Guía Operativa | `docs/08-Guia-Server.md` |
+| Migración Oracle Cloud | `docs/11-Guia-Oracle-Cloud.md` |

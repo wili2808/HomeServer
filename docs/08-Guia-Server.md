@@ -1312,11 +1312,13 @@ wsl docker builder prune
 
 ### Pendiente / mejoras
 
-- [ ] Rotar claves y limpiar el historial Git (SEC-03; requiere confirmación del usuario)
-- [ ] Config por `configId` cifrada en servidor, sin secretos en la URL (SEC-01, Fase A)
+- [x] Rotar claves y limpiar el historial Git (SEC-03, F01)
+- [x] Config por `configId` cifrada en servidor, sin secretos en la URL (SEC-01, F03)
 - [ ] Resolver el cache check de Real-Debrid en MediaFusion (`instantAvailability` deshabilitado)
-- [ ] Acceso remoto (Tailscale o dominio + Cloudflare Tunnel)
-- [ ] Backups automáticos programados (Task Scheduler)
+- [ ] Acceso remoto definitivo: migrar el stack a Oracle Cloud Always Free con Tailscale Funnel
+      (guía paso a paso en `docs/11-Guia-Oracle-Cloud.md`)
+- [ ] Backups automáticos programados (F09)
+- [ ] Monitoreo externo con alertas (F10)
 - [ ] Revisar el DNS opcional (`compose/dns.yml`) e integrarlo al arranque si se usa
 
 ---
@@ -1327,5 +1329,6 @@ wsl docker builder prune
 - `docs/00-Roadmap.md` — fases
 - `docs/06-Progreso.md` — bitácora detallada
 - `docs/07-Desarrollo.md` — plan del addon unificado
+- `docs/11-Guia-Oracle-Cloud.md` — migración a VPS Oracle Always Free + Tailscale Funnel
 - `configs/homepage/services.yaml` — enlaces del dashboard
 - `configs/caddy/Caddyfile` — rutas del proxy

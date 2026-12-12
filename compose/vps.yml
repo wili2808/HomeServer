@@ -1,0 +1,59 @@
+# ============================================================================
+# HomeServer - Stack mínimo para VPS Oracle (ARM64)
+# ============================================================================
+# Incluye sólo lo necesario para servir el addon:
+#   - media.yml      (Comet, AIOStreams, MediaFusion + DBs)
+#   - metadata.yml   (AIOMetadata + Redis)
+#   - unified.yml    (addon + unified-db)
+#
+# No incluye Portainer, Caddy, Homepage, Uptime Kuma ni Watchtower.
+# El TLS lo termina Tailscale Funnel.
+#
+# Uso:
+#   docker network create homeserver
+#   docker volume create homeserver_comet-db-data
+#   docker volume create homeserver_mediafusion-db-data
+#   PUBLIC_URL=https://<host>.ts.net docker compose -f compose/vps.yml up -d
+#
+# Requiere Docker Compose >= 2.24 por las etiquetas !override / !reset.
+# Guía completa: docs/11-Guia-Oracle-Cloud.md
+# ============================================================================
+
+include:
+  - media.yml
+  - metadata.yml
+  - unified.yml
+
+services:
+  stremio-unified:
+    # Sólo loopback: Tailscale Funnel llega por 127.0.0.1.
+    ports: !override
+      - "127.0.0.1:3334:3334"
+    environment:
+      # Tailscale termina el TLS; no levantar HTTPS dentro del contenedor.
+      HTTPS_PORT: ""
+      TLS_CERT: ""
+      TLS_KEY: ""
+
+  aiostreams:
+    # No hace falta publicar el puerto: el addon lo alcanza por la red Docker.
+    ports: !reset []
+    environment:
+      BASE_URL: ${PUBLIC_URL:?definí PUBLIC_URL en compose/.env}
+
+  comet:
+    ports: !reset []
+
+  mediafusion:
+    ports: !reset []
+    environment:
+      HOST_URL: ${PUBLIC_URL:?definí PUBLIC_URL en compose/.env}
+
+  mediafusion-worker:
+    environment:
+      HOST_URL: ${PUBLIC_URL:?definí PUBLIC_URL en compose/.env}
+
+  aiometadata:
+    ports: !reset []
+    environment:
+      HOST_NAME: ${PUBLIC_URL:?definí PUBLIC_URL en compose/.env}
