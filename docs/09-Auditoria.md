@@ -341,7 +341,7 @@ generar carga innecesaria.
 | OPS-15 | Dump SQL de 162 KB en la raíz | `0001_baseline.up.sql` | Mover a `docs/db/` o `migrations/`; no es parte del runtime |
 | OPS-16 | `compose/dns.yml` no incluido en el orquestador | `compose/docker-compose.yml:7-14` | Incluirlo o documentar que es opcional |
 | OPS-17 | Volúmenes `external` requieren creación manual | `media.yml:173-179` | Script `make bootstrap` que cree red y volúmenes |
-| OPS-18 | HTTPS local con cert de `local-ip.co` vence 2026-12-22 | docs/06, `setup-local-https.ps1` | Renovación automática o migrar a Túnel/Tailscale con TLS gestionado |
+| OPS-18 | HTTPS local con cert de `local-ip.co` vence 2026-12-22 | docs/06, `setup-local-https.ps1`, `runbooks/cert-expiry.md` | **No renovable** (el archivo servido sigue siendo el mismo): migrar a Tailscale Funnel o Caddy + sslip.io antes de esa fecha |
 | OPS-19 | ~~Sin backups del addon (tokens/config)~~ ✅ Resuelto (F09) | `scripts/backup.sh` respalda unified-db, Redis, volúmenes y `.env*` con cifrado age | Backup diario + verificación mensual (`04-Backups.md`) |
 | OPS-20 | ~~Sin observabilidad~~ 🟡 Parcial (F10+F13) | logs + `/metrics` Prometheus protegido + heartbeat | Completar dashboards/alertas en Grafana Cloud |
 

@@ -10,7 +10,7 @@
 | Métrica | Valor Actual | Target | Tendencia |
 |---------|--------------|--------|-----------|
 | **Fase Actual** | A — Sanear | A completa Semana 2 | 🟡 En progreso |
-| **Features Completadas** | 10 / 17 (F01, F02, F03, F04, F05, F06, F09, F10, F13, F17) + F16 (scripts/validación) | 17 | 🟡 |
+| **Features Completadas** | 10 / 17 completas + 2 parciales (F13 código, F16 scripts); F11/F14/F15 deferidas | 17 | 🟡 |
 | **Tests Totales** | **211** (207 passed, 4 skipped) | 270+ | 📈 +118 |
 | **Coverage Global** | 71.4% lines | ≥ 80% | 📈 |
 | **Security Gates** | 3/6 Pass (gitleaks, Trivy, SEC-01) | 6/6 Pass | 🟡 |
@@ -95,13 +95,13 @@
 
 | Feature | Estado | Rama | PR | CI | Tests | Docs | Done |
 |---------|--------|------|----|----|-------|------|------|
-| **F11: config-panel-auth** | ⬜ Not Started | — | — | — | 20 (int+e2e) | API, Runbooks | ☐ |
-| **F12: multi-device-config** | ⬜ Not Started | — | — | — | 18 (int+e2e) | API | ☐ |
-| **F13: observability-metrics** | ⬜ Not Started | — | — | — | 20 (unit+int) | Grafana JSON | ☐ |
-| **F14: observability-tracing** | ⬜ Not Started | — | — | — | 15 (unit+int) | Tempo setup | ☐ |
-| **F15: advanced-ci-cd** | ⬜ Not Started | — | — | — | Pipeline | Release.yml | ☐ |
-| **F16: load-testing** | ⬜ Not Started | — | — | — | 4 k6 scripts | Reports | ☐ |
-| **F17: runbooks-docs** | ⬜ Not Started | — | — | — | Peer review | 7 runbooks + OpenAPI | ☐ |
+| **F11: config-panel-auth** | ⏸️ Deferida (cubierta por `CONFIGURE_TOKEN` + cookie HttpOnly) | — | — | — | 20 (int+e2e) | API, Runbooks | ☐ |
+| **F12: multi-device-config** | ⬜ Not Started (post-migración) | — | — | — | 18 (int+e2e) | API | ☐ |
+| **F13: observability-metrics** | 🟡 Código completo (falta Grafana Cloud) | `master` | push | 5 tests | 20 (unit+int) | Grafana JSON | ☑ |
+| **F14: observability-tracing** | ⏸️ Deferida (costo/beneficio) | — | — | — | 15 (unit+int) | Tempo setup | ☐ |
+| **F15: advanced-ci-cd** | ⏸️ Deferida (requiere CI de GitHub) | — | — | — | Pipeline | Release.yml | ☐ |
+| **F16: load-testing** | 🟡 Scripts completos (falta carga contra VPS) | `master` | push | 5 k6 scripts | Reports | ☑ |
+| **F17: runbooks-docs** | ✅ DONE | `master` | push | 7 runbooks + OpenAPI | ☑ | ☑ |
 
 ---
 
@@ -113,7 +113,7 @@
 | 2 | ~~`package-lock.json` no versionado~~ | F01, F05 | — | 2026-11-19 | `npm ci` + commit lockfile | ☑ (ya estaba en Git) |
 | 3 | ~~CI/CD incompleto (falta Trivy, SBOM, Sign, Release)~~ | F05 | — | 2026-11-19 | Completar `.github/workflows/ci.yml` | ☑ (2026-12-10) |
 | 4 | ~~Config en URL (SEC-01)~~ | F03 | — | 2026-11-19 | Implementar configId + AES-GCM | ☑ (2026-12-11) |
-| 5 | Cert `local-ip.co` vence 2026-12-22 | F07 | — | 2026-11-19 | Renovar o migrar a Tailscale | ☐ |
+| 5 | Cert `local-ip.co` vence 2026-12-22 | F07 | — | 2026-11-19 | **No renovable**: el certificado del propio `local-ip.co/cert/server.pem` también vence el 2026-12-22 (verificado el 13/12). Opciones: migrar a Oracle + Tailscale Funnel (cert automático) o Caddy + sslip.io | ☐ |
 | 6 | **Cuenta de GitHub bloqueada por facturación**: los jobs del `CI` (run `48706483138`) fallan en 3 s sin ejecutar steps con `The job was not started because your account is locked due to a billing issue`. Por eso tampoco hay imagen en GHCR (404) | F05 | Usuario | 2026-12-11 | Abrir ticket en GitHub Support (texto en `05-CI-CD-PIPELINE.md`) y, mientras tanto, correr `scripts/ci-local.ps1` (validado: gitleaks 0, 192 tests, Trivy 0 HIGH/CRITICAL) | 🟡 |
 | 7 | **Migración Oracle pendiente**: falta tarjeta para verificar la cuenta y la capacidad ARM Always Free no está garantizada en São Paulo | Migración VPS | Usuario | 2026-12-12 | Seguir `docs/11-Guia-Oracle-Cloud.md`; si aparece "Out of capacity", reintentar o crear 1 OCPU/6 GB y redimensionar | ☐ |
 
@@ -135,7 +135,7 @@
 | Prioridad | Acción | Feature | Estimación | Responsable | Due |
 |-----------|--------|---------|------------|-------------|-----|
 | **1** | **Usuario:** abrir ticket en GitHub Support por el bloqueo de billing (sin tarjeta) y relanzar el `CI`; mientras tanto usar `scripts/ci-local.ps1` | F05 | 10 min | Usuario | Hoy |
-| **2** | Renovar el certificado `local-ip.co` antes del **22/12** o desplegar **F07 (Tailscale)** con cert automático | F07 | 30 min | Usuario | Antes del 22/12 |
+| **2** | El cert `local-ip.co` **no se puede renovar** (su CA también vence el 22/12): planificar la migración a Oracle + Tailscale Funnel antes de esa fecha o publicar con Caddy + sslip.io | F07 | 2-4 h | Usuario | Antes del 22/12 |
 | **3** | Configurar en producción el backup remoto (age + B2) y el check externo (Healthchecks.io); luego ejecutar la **migración Oracle** con `docs/11-Guia-Oracle-Cloud.md` cuando esté la tarjeta | F09/F10/Oracle | 2-4 h | — | Próximo |
 
 ---

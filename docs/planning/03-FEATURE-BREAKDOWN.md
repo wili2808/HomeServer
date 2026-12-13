@@ -830,7 +830,7 @@ graph TD
 |-----------|------|----------|-------|
 | Actualizar `docs/05-Seguridad.md` | `docs/update-security-doc` | 1 h | Contexto equipo |
 | Añadir `.editorconfig` | `chore/editorconfig` | 15 min | Consistencia |
-| Renovar cert `local-ip.co` (vence 2026-12-22) | `chore/renew-cert` | 30 min | Evitar breaking TV |
+| Migrar el TLS antes del vencimiento de `local-ip.co` (2026-12-22, no renovable) | `chore/renew-cert` | 2-4 h | Evitar breaking TV |
 | Hardening `start-homeserver.bat` (idempotente, sin `docker rm -f`) | `chore/start-script` | 1 h | DX |
 | Unificar versiones `package.json` / `manifest.js` / `index.js` | `chore/version-sync` | 30 min | Release limpio |
 

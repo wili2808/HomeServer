@@ -573,8 +573,10 @@ Generá el enlace y usalo en la TV: `stremio://192-168-100-13.my.local-ip.co:344
 > no expongas el puerto 3443 a Internet. Algunos routers bloquean la resolución
 > de nombres públicos hacia IPs privadas (*DNS rebinding protection*); si la TV
 > no resuelve el nombre, agregá `192-168-100-13.my.local-ip.co` en el DNS del
-> router apuntando a `192.168.100.13`. El certificado vence el 22/12/2026:
-> volvé a ejecutar el script (o `-Force`) para renovarlo.
+> router apuntando a `192.168.100.13`. El certificado vence el 22/12/2026 y no
+> se renueva reejecutando el script (el archivo de `local-ip.co` es uno solo y
+> compartido): para seguir con HTTPS hay que migrar a Tailscale Funnel o Caddy +
+> sslip.io antes de esa fecha.
 
 La configuración viaja comprimida en la URL; no hay base de datos obligatoria.
 

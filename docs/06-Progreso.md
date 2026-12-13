@@ -613,8 +613,10 @@ dominio ni cuentas.
   dejarlo explícito, ejecutar `scripts\firewall-rules.bat` como administrador.
 - Próximo paso: generar el enlace en `/configure` y probarlo en la TV con
   `stremio://192-168-100-13.my.local-ip.co:3443/<config>/manifest.json`.
-- Certificado vence el **2026-12-22**: reejecutar `setup-local-https.ps1`
-  (o con `-Force`) para renovarlo.
+- Certificado vence el **2026-12-22** y **no es renovable** con el script: el
+  archivo publicado por `local-ip.co` sigue siendo el mismo (verificado el
+  2026-12-13). Antes de esa fecha hay que migrar a Tailscale Funnel
+  (`docs/11-Guia-Oracle-Cloud.md`) o publicar con Caddy + sslip.io.
 
 ---
 

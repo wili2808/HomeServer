@@ -20,35 +20,34 @@ Interpretación:
 | SAN no incluye `<host>` | Certificado de otro dominio/IP | Emitir uno correcto |
 | Sin error y sigue fallando | DNS/proxy delante | Revisar túnel/proxy |
 
-## 2. PC actual — `*.my.local-ip.co` (vence 2026-12-22)
+## 2. PC actual — `*.my.local-ip.co` (vence 2026-12-22, **no renovable**)
 
-El certificado wildcard de `local-ip.co` se descarga, no se renueva por ACME.
-Renovar con:
+`local-ip.co` publica **un único certificado wildcard compartido** (GlobalSign)
+para todos sus usuarios. El 2026-12-13 se verificó que el archivo servido en
+`https://local-ip.co/cert/server.pem` sigue siendo el mismo con
+`notAfter=Dec 22 15:16:31 2026 GMT`: **todavía no hay reemplazo**, así que
+volver a correr el script no extiende la fecha.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup-local-https.ps1 -Force
+Comprobar el estado real antes de cualquier acción:
+
+```bash
+curl -s https://local-ip.co/cert/server.pem \
+  | openssl x509 -noout -enddate
 ```
 
-El script:
-
-1. descarga `server.pem` + `chain.pem` desde `local-ip.co`;
-2. arma `data/unified/certs/fullchain.pem`;
-3. deja `HTTPS_PORT`, `TLS_CERT`, `TLS_KEY` y `PUBLIC_HTTPS_URL` en `.env.unified`;
-4. reinicia el addon.
-
-Verificar:
-
-```powershell
-openssl x509 -in data\unified\certs\server.pem -noout -dates -ext subjectAltName
-```
-
-Después de renovar, el certificado en **la TV** puede seguir cacheado. Reiniciar
-Stremio o reinstalar el addon fuerza una nueva validación.
+| Resultado | Acción |
+|---|---|
+| Misma fecha (2026-12-22) | No hay nada que renovar: planificar la salida (sección 3/4) |
+| Fecha futura nueva | Correr `scripts/setup-local-https.ps1 -Force` (descarga, arma `fullchain.pem`, actualiza `.env.unified`, reinicia) y reiniciar Stremio en la TV |
 
 > **Limitación de seguridad:** la clave privada de `local-ip.co` es pública
 > (cualquiera la descarga). Sirve para evitar el error de HTTPS en la LAN, no
 > para exponer el addon a Internet. Para eso usar Tailscale Funnel o Caddy con
 > ACME.
+
+Si el certificado vence sin reemplazo, el addon sigue funcionando **sólo por
+HTTP en la LAN** (`http://<ip>:3334`) en clientes que lo permitan; la TV y el
+acceso remoto quedan sin servicio hasta migrar a Funnel/sslip.
 
 ## 3. VPS Oracle — Tailscale Funnel
 
@@ -99,7 +98,9 @@ curl -fsS https://<host>/c/<configId>/manifest.json | head
 
 ## 6. Prevención
 
-- Renovar `local-ip.co` **antes** del 22/12 de cada año (o migrar a Funnel).
+- El cert de `local-ip.co` **no se puede renovar** con el script: es uno
+  compartido y depende del emisor. Revisar `notAfter` del archivo remoto cada
+  tanto; si cambia, volver a ejecutar `scripts/setup-local-https.ps1 -Force`.
 - Mantener activo el check externo: un TLS vencido se ve como caída.
 - En la VPS, no desactivar HTTPS Certificates en Tailscale.
 - Guardar en el calendario la fecha de `notAfter`.
