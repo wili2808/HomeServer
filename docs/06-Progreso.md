@@ -854,6 +854,16 @@ y ~1 GB que se repueblan). El backup lean pesa **76 MB y tarda ~19 s**; con
 `requireEnv()` corre en `setup()` para que `k6 inspect` parsee sin variables y
 la ejecución falle con un mensaje claro si falta configuración.
 
+### Verificación ARM64 previa a la migración
+
+| Prueba | Resultado |
+|---|---|
+| `docker buildx build --platform linux/arm64` del addon | ✅ 37 s con QEMU (`tonistiigi/binfmt`) |
+| Arranque de la imagen ARM64 (`PORT=3399`) | ✅ `/health/live` y `/health/ready` 200 |
+| Dependencias nativas | ✅ ninguna; todo es JavaScript puro |
+
+Reduce el riesgo de que la VPS Oracle falle al construir la imagen.
+
 ### Validación
 
 - `npm test`: **207 passed + 4 skipped** (211 total); coverage 71.4% líneas.

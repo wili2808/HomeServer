@@ -138,6 +138,24 @@ docker manifest inspect ghcr.io/g0ldyy/comet:latest \
   | grep -E '"architecture"|"variant"' | sort -u
 ```
 
+**Build del addon para ARM64 ya validado (2026-12-13).** No alcanza con que
+`node:22-alpine` exista: hay que comprobar que el `Dockerfile` construye y que
+el proceso arranca. Se ejecutó con emulación QEMU:
+
+```bash
+docker run --privileged --rm tonistiigi/binfmt --install arm64
+cd .build/stremio-unified
+docker buildx build --platform linux/arm64 \
+  -t homeserver-stremio-unified:arm64-test --load .
+docker run -d --name unified-arm64-test -e PORT=3399 -p 3399:3399 \
+  homeserver-stremio-unified:arm64-test
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3399/health/ready
+```
+
+Resultado: build en **37 s** y `/health/live` + `/health/ready` → **200**. Las
+dependencias son JavaScript puro (sin módulos nativos), así que en la VPS
+(ARM nativo, sin QEMU) va a construir igual o más rápido.
+
 > **Riesgo residual:** que la imagen exista para ARM64 no garantiza que todos
 > sus scrapers funcionen igual desde una IP de datacenter. Comet/MediaFusion
 > pueden recibir más bloqueos que desde una IP residencial. El plan B es
@@ -887,7 +905,8 @@ Causas típicas:
 - [ ] Generar clave SSH.
 - [ ] Guardar `CONFIG_ENCRYPTION_KEY` en un lugar seguro.
 - [ ] Hacer un backup reciente de `unified-db` y de los volúmenes.
-- [ ] Verificar que las imágenes ARM64 sigan disponibles.
+- [x] Verificar que las imágenes ARM64 sigan disponibles (addon construido y
+      arrancado para `linux/arm64` el 2026-12-13).
 
 ### Durante la creación
 
