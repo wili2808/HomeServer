@@ -1,7 +1,10 @@
 # Guía completa del HomeServer
 
-> Última revisión: 2026-11-11
+> Última revisión: 2026-12-13
 > Entorno: Windows 11 + WSL2 (Ubuntu) + Docker Engine + addon unificado en contenedor.
+> **Estado y pendientes:** [`00-ESTADO-PROYECTO.md`](00-ESTADO-PROYECTO.md).
+> ⚠️ El certificado `local-ip.co` de `:3443` vence el **2026-12-22** y no se renueva;
+> la ruta de reemplazo es Oracle + Tailscale Funnel ([`11-Guia-Oracle-Cloud.md`](11-Guia-Oracle-Cloud.md)).
 
 ---
 
@@ -688,8 +691,8 @@ npm test -- tests/auth.test.js
 
 El script usa `node --experimental-vm-modules` porque el proyecto es ESM.
 
-Estado actual: **155 tests en 21 suites** (config, firma HMAC, manifest, rutas
-HTTP, Trakt, caché, breaker, timeouts, limiter, seguridad y contratos de APIs).
+Estado actual: **211 tests en 28 suites** (207 passed, 4 skipped; config, firma HMAC,
+manifest, rutas HTTP, Trakt, caché, breaker, timeouts, limiter, seguridad y contratos de APIs).
 
 **Tests de contrato (sin red, mocks de `fetch`):**
 
@@ -716,7 +719,7 @@ No corre por defecto ni en CI: sin `LIVE_API_TESTS` los 4 tests quedan
 GitHub Actions corre en cada push/PR (`.github/workflows/ci.yml`):
 
 1. `gitleaks` sobre el historial completo (falla si aparece un secreto).
-2. `npm ci` + lint + **192 tests** con cobertura (artifact).
+2. `npm ci` + lint + **211 tests** con cobertura (artifact).
 3. `npm audit --omit=dev --audit-level=critical`.
 4. Build de la imagen + **Trivy** (falla en HIGH/CRITICAL, `ignore-unfixed`).
 5. **SBOM** SPDX con Syft (artifact).
@@ -1295,7 +1298,7 @@ wsl docker builder prune
 - No exponer Portainer ni Uptime Kuma a Internet sin autenticación fuerte.
 - Cloudflare Tunnel está desactivado; no hay exposición pública todavía.
 - Real-Debrid API key y tokens de Trakt son credenciales sensibles: rotarlas si se filtran.
-- Si se publica el servidor, usar HTTPS (Caddy + dominio) y contraseñas únicas.
+- Si se publica el servidor, usar HTTPS (Tailscale Funnel o Caddy + dominio) y contraseñas únicas.
 - El DNS propio (`compose/dns.yml`) solo resuelve `homeserver`; no es obligatorio.
 - **`TRUST_PROXY=1` sólo con un proxy de confianza delante.** El contenedor
   publica 3334/3443 directamente en la LAN; con `TRUST_PROXY=1` un cliente puede
@@ -1306,13 +1309,15 @@ wsl docker builder prune
 - **Trakt OAuth**: el token ya no se valida por query string (`/auth/trakt/status`
   usa `Authorization: Bearer`). El callback usa `postMessage` con un
   `targetOrigin` concreto y un nonce de un solo uso, nunca `'*'`.
-- **Pendiente crítico:** la config completa (incluidos tokens) sigue viajando en
-  la URL de instalación. La solución definitiva es `configId` server-side
-  cifrado con revocación (Fase 3 del roadmap).
+- **Config server-side (resuelto):** la URL solo lleva un `configId` de 128 bits;
+  la config (incluidos tokens) está cifrada con AES-256-GCM en PostgreSQL.
+  Queda como mejora F11 reemplazar el token compartido del panel por login propio.
 
 ---
 
 ## 12. Estado actual y pendientes
+
+> Resumen vivo: [`00-ESTADO-PROYECTO.md`](00-ESTADO-PROYECTO.md).
 
 ### Funcionando
 
@@ -1324,30 +1329,36 @@ wsl docker builder prune
 - [x] AIOStreams self-hosted
 - [x] Addon unificado: catálogos, metadata, streams y acciones Trakt
 - [x] Addon unificado dockerizado (`compose/unified.yml`) con healthcheck y hardening
-- [x] Tests del addon unificado (`npm test`: 82 tests) y lint (`npm run lint`)
+- [x] Tests del addon unificado (**211 tests**: 207 passed, 4 skipped) y lint limpio
 - [x] Acciones Trakt firmadas con HMAC + expiración
 - [x] `helmet` + CSP, compresión, rate limit y límite de body
-- [x] Backup/restore con dumps de PostgreSQL
+- [x] Config server-side con `configId` cifrado (F03)
+- [x] Backup/restore con checksum, `age`, restic y verificación
+- [x] Heartbeat externo y métricas Prometheus (código)
 
 ### Pendiente / mejoras
 
-- [x] Rotar claves y limpiar el historial Git (SEC-03, F01)
-- [x] Config por `configId` cifrada en servidor, sin secretos en la URL (SEC-01, F03)
-- [ ] Resolver el cache check de Real-Debrid en MediaFusion (`instantAvailability` deshabilitado)
-- [ ] Acceso remoto definitivo: migrar el stack a Oracle Cloud Always Free con Tailscale Funnel
+- [ ] **Resolver el TLS antes del 2026-12-22**: el cert `local-ip.co` no se renueva
+- [ ] Migrar el stack a Oracle Cloud Always Free con Tailscale Funnel
       (guía paso a paso en `docs/11-Guia-Oracle-Cloud.md`)
-- [ ] Backups automáticos programados (F09)
-- [ ] Monitoreo externo con alertas (F10)
+- [ ] Configurar backup remoto real (age + B2) y probar restore en la VPS
+- [ ] Crear la cuenta de Healthchecks.io y configurar el ping real
+- [ ] Crear Grafana Cloud, generar `METRICS_TOKEN` y montar dashboards/alertas
+- [ ] Subir cobertura de 71,36 % a ≥ 80 %
+- [ ] Resolver el cache check de Real-Debrid en MediaFusion (`instantAvailability` deshabilitado)
 - [ ] Revisar el DNS opcional (`compose/dns.yml`) e integrarlo al arranque si se usa
+- [ ] F11 (login del panel) y F12 (multi-dispositivo) antes de compartir fuera de la LAN
 
 ---
 
 ## 13. Referencias
 
+- `docs/00-ESTADO-PROYECTO.md` — estado actual y próximos pasos
 - `README.md` — visión general y stack
-- `docs/00-Roadmap.md` — fases
-- `docs/06-Progreso.md` — bitácora detallada
-- `docs/07-Desarrollo.md` — plan del addon unificado
+- `docs/00-Roadmap.md` — fases de producto
+- `docs/archive/06-Progreso.md` — bitácora histórica
+- `docs/archive/07-Desarrollo.md` — plan original del addon
 - `docs/11-Guia-Oracle-Cloud.md` — migración a VPS Oracle Always Free + Tailscale Funnel
+- `docs/runbooks/` — incidentes paso a paso
 - `configs/homepage/services.yaml` — enlaces del dashboard
 - `configs/caddy/Caddyfile` — rutas del proxy

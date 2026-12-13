@@ -3,6 +3,10 @@
 > **Objetivo:** Definir qué, cómo, cuándo y dónde testear para garantizar calidad en cada feature.
 > Basado en auditoría: 93 tests/16 suites iniciales → **155 tests/21 suites** tras F02+F06. Meta: cobertura ≥ 80%, pirámide testing sólida.
 
+> **Estado real (2026-12-13):** **211 tests** (207 passed, 4 skipped) en 28 suites;
+> lint limpio; cobertura **71,36 % líneas**, 57,91 % ramas. Los 62 contract tests y los
+> 5 scripts k6 existen. Lo pendiente es subir cobertura y correr la carga contra la VPS.
+
 ---
 
 ## 🎯 Principios de Testing
@@ -449,7 +453,7 @@ services:
 
 ## 🔗 Referencias
 
-- `docs/09-Auditoria.md` — Sección 8.1 (validación: 93 tests, 16 suites, lint limpio)
-- `docs/10-Auditoria-2026-11-19.md` — Bloques 1-7 implementados con tests
+- `docs/archive/09-Auditoria.md` — Sección 8.1 (validación: 93 tests, 16 suites, lint limpio)
+- `docs/archive/10-Auditoria-2026-11-19.md` — Bloques 1-7 implementados con tests
 - `docs/planning/03-FEATURE-BREAKDOWN.md` — Tests requeridos por feature
 - `docs/planning/06-QUALITY-GATES.md` — Quality gates por fase

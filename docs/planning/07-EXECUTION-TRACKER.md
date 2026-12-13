@@ -9,14 +9,14 @@
 
 | Métrica | Valor Actual | Target | Tendencia |
 |---------|--------------|--------|-----------|
-| **Fase Actual** | A — Sanear | A completa Semana 2 | 🟡 En progreso |
-| **Features Completadas** | 10 / 17 completas + 2 parciales (F13 código, F16 scripts); F11/F14/F15 deferidas | 17 | 🟡 |
-| **Tests Totales** | **211** (207 passed, 4 skipped) | 270+ | 📈 +118 |
-| **Coverage Global** | 71.4% lines | ≥ 80% | 📈 |
-| **Security Gates** | 3/6 Pass (gitleaks, Trivy, SEC-01) | 6/6 Pass | 🟡 |
-| **CI/CD Pipeline** | Completo (GHCR bloqueado por billing) | Completo + Release | 🟡 |
-| **Deploy Status** | Local LAN only (guía Oracle lista) | Oracle VPS + Tailscale Funnel | 🟡 |
-| **Blockers Activos** | 2 (cert, billing GitHub) | 0 | 🔴 |
+| **Fase Actual** | Fase A cerrada · Fase B (despliegue) en curso | Fase B completa | 🟡 |
+| **Features Completadas** | **9 completas** (F01–F06, F09, F10, F17) + **2 parciales** (F13 código, F16 scripts) + F07/F08 cubiertas por Oracle | 17 | 🟡 |
+| **Tests Totales** | **211** (207 passed, 4 skipped) | 270+ | 📈 |
+| **Coverage Global** | 71,36 % lines (57,91 % branches) | ≥ 80 % | 🟡 |
+| **Security Gates** | gitleaks + Trivy + tests locales OK; CI sin validar por billing | 6/6 Pass | 🟡 |
+| **CI/CD Pipeline** | Workflow completo; runs bloqueados por billing de GitHub | Completo + Release | 🔴 |
+| **Deploy Status** | Local LAN only (guía Oracle + `compose/vps.yml` listos) | Oracle VPS + Tailscale Funnel | 🟡 |
+| **Blockers Activos** | 3 (cert vence 22/12, billing GitHub, Oracle) | 0 | 🔴 |
 
 ---
 
@@ -40,8 +40,7 @@
 | 2026-12-13 | F16 | 🟡 **SCRIPTS COMPLETOS** - 5 scripts k6 (`smoke`, `catalog`, `meta`, `stream`, `mixed`) con thresholds, `requireEnv` en `setup()` y guía; `k6 inspect` OK y smoke local 0% errores (p95 27 ms) | Carga completa contra la VPS y job de CI (billing bloqueado) | Los thresholds permiten comparar PC vs VPS al migrar sin saturar Trakt/Real-Debrid | Correr `mixed-load` con VUs=10 contra la VPS |
 | 2026-12-12 | F13 | 🟡 **CÓDIGO COMPLETO** - `/metrics` con `prom-client` (HTTP + proceso), protegido por `METRICS_TOKEN` (404 sin token, 401 con Bearer inválido), labels por patrón de ruta sin `configId`, 5 tests y guía Grafana Cloud | Falta crear la cuenta Grafana y los dashboards/alertas | Cardinalidad acotada; el scrape no necesita exponer nada extra | Generar `METRICS_TOKEN` y configurar el scrape al desplegar |
 | 2026-12-12 | F17 | ✅ **COMPLETADO** - 7 runbooks (addon-down, high-latency, trakt-rate-limit, cert-expiry, backup-restore, config-revocation, secret-rotation), OpenAPI 3.0 (`docs/api/openapi.yaml`, 16 paths), `docs/02-Arquitectura.md` reescrita y rotación de `CONFIG_ENCRYPTION_KEY` (`rotate-config-key.js` + 4 tests) | Nada | Los runbooks cubren los incidentes reales del stack; la rotación re-cifra sin cambiar los `configId` | Usar los runbooks al migrar y en la primera caída real |
-| 2026-12-12 | | | | | |
-| 2026-12-13 | | | | | |
+| 2026-12-13 | Docs | ✅ **REORGANIZACIÓN** - nuevo `docs/00-ESTADO-PROYECTO.md` como fuente de verdad; `docs/README.md` como índice; `00-Roadmap` único (fases 1–7); `planning/02` convertido en **anexo de despliegue** sin checklists; históricos (06/07/09/10) movidos a `docs/archive/`; enlaces y README actualizados | Confusión entre estado, planificación e históricos | Separar **vivos** (docs/, planning/) de **archivo** (archive/); estado en un solo lugar | Seguir el backlog de `00-ESTADO-PROYECTO.md` (§4) |
 | 2026-12-14 | | | | | |
 | 2026-12-15 | | | | | |
 | 2026-12-16 | | | | | |
@@ -98,11 +97,10 @@
 |---------|--------|------|----|----|-------|------|------|
 | **F11: config-panel-auth** | ⏸️ Deferida (cubierta por `CONFIGURE_TOKEN` + cookie HttpOnly) | — | — | — | 20 (int+e2e) | API, Runbooks | ☐ |
 | **F12: multi-device-config** | ⬜ Not Started (post-migración) | — | — | — | 18 (int+e2e) | API | ☐ |
-| **F13: observability-metrics** | 🟡 Código completo (falta Grafana Cloud) | `master` | push | 5 tests | 20 (unit+int) | Grafana JSON | ☑ |
 | **F14: observability-tracing** | ⏸️ Deferida (costo/beneficio) | — | — | — | 15 (unit+int) | Tempo setup | ☐ |
 | **F15: advanced-ci-cd** | ⏸️ Deferida (requiere CI de GitHub) | — | — | — | Pipeline | Release.yml | ☐ |
-| **F16: load-testing** | 🟡 Scripts completos (falta carga contra VPS) | `master` | push | 5 k6 scripts | Reports | ☑ |
-| **F17: runbooks-docs** | ✅ DONE | `master` | push | 7 runbooks + OpenAPI | ☑ | ☑ |
+
+> F13, F16 y F17 ya figuran en la tabla de Fase B para no duplicar su estado.
 
 ---
 
@@ -135,9 +133,10 @@
 
 | Prioridad | Acción | Feature | Estimación | Responsable | Due |
 |-----------|--------|---------|------------|-------------|-----|
-| **1** | **Usuario:** abrir ticket en GitHub Support por el bloqueo de billing (sin tarjeta) y relanzar el `CI`; mientras tanto usar `scripts/ci-local.ps1` | F05 | 10 min | Usuario | Hoy |
-| **2** | El cert `local-ip.co` **no se puede renovar** (su CA también vence el 22/12): planificar la migración a Oracle + Tailscale Funnel antes de esa fecha o publicar con Caddy + sslip.io | F07 | 2-4 h | Usuario | Antes del 22/12 |
-| **3** | Configurar en producción el backup remoto (age + B2) y el check externo (Healthchecks.io); luego ejecutar la **migración Oracle** con `docs/11-Guia-Oracle-Cloud.md` cuando esté la tarjeta | F09/F10/Oracle | 2-4 h | — | Próximo |
+| **1** | **Resolver el TLS antes del 22/12**: migrar a Oracle + Tailscale Funnel o publicar con Caddy + `sslip.io` | F07/Oracle | 2-4 h | Usuario | **2026-12-20** |
+| **2** | Abrir ticket de billing en GitHub (o usar `scripts/ci-local.ps1`) y relanzar el `CI` | F05 | 10 min | Usuario | Hoy |
+| **3** | Configurar backup remoto (age + B2), ping de Healthchecks.io y Grafana Cloud | F09/F10/F13 | 3-4 h | — | 2026-12-21 |
+| **4** | Migrar a Oracle, restaurar backup, correr `smoke` + `mixed-load` y validar SLO | Oracle/F16 | 4-6 h | — | Cuando haya tarjeta |
 
 ---
 
@@ -164,10 +163,10 @@
 | **M3: Config Server-Side** | 2026-12-20 | F03 Done (configId, encrypt, legacy, revoke, tests) | ✅ (2026-12-11) |
 | **M4: CI/CD Completo** | 2026-12-22 | F05+F06 Done (pipeline verde, contract tests, sbom, sign) | 🟡 (F05+F06 done; falta 1er run + cosign) |
 | **M5: Fase A Completa** | 2026-12-23 | **Todos M1-M4 + Quality Gates A1-A10 Pass** | ⬜ |
-| **M6: Addon 24/7 (Tailscale)** | 2026-01-05 | F07 Done (HTTPS válido, TV instala, monitoring) | 🔀 Se cumple al migrar a Oracle con Tailscale Funnel |
-| **M7: Backups + Monitoring** | 2026-01-10 | F09+F10 Done (restore probado, alertas funcionando) | 🟡 (F09+F10 código/docs OK; falta cuenta externa y B2) |
-| **M8: Fase B Completa** | 2026-01-12 | **M5+M6+M7 + Quality Gates B1-B5 Pass** | ⬜ |
-| **M9: GA v1.0.0** | 2026-02-15 | **Fase C completa + Quality Gates C1-C7 Pass** | ⬜ |
+| **M6: Addon 24/7 (Tailscale)** | 2027-01-05 | F07 Done (HTTPS válido, TV instala, monitoring) | 🔀 Se cumple al migrar a Oracle con Tailscale Funnel |
+| **M7: Backups + Monitoring** | 2027-01-10 | F09+F10 Done (restore probado, alertas funcionando) | 🟡 (F09+F10 código/docs OK; falta cuenta externa y B2) |
+| **M8: Fase B Completa** | 2027-01-12 | **M5+M6+M7 + Quality Gates B1-B5 Pass** | ⬜ |
+| **M9: GA v1.0.0** | 2027-02-15 | **Fase C completa + Quality Gates C1-C7 Pass** | ⬜ |
 
 ---
 
@@ -206,15 +205,17 @@
 
 | Documento | Link |
 |-----------|------|
+| Estado del proyecto | `docs/00-ESTADO-PROYECTO.md` |
+| Roadmap único | `docs/00-Roadmap.md` |
 | Índice Planificación | `docs/planning/00-INDICE-PLANIFICACION.md` |
 | Limpieza Seguridad | `docs/planning/01-LIMPIEZA-SEGURIDAD-GITHUB.md` |
-| Roadmap Despliegue | `docs/planning/02-ROADMAP-DESPLIEGUE-PROFESIONAL.md` |
+| Anexo Despliegue | `docs/planning/02-ANEXO-DESPLIEGUE.md` |
 | Feature Breakdown | `docs/planning/03-FEATURE-BREAKDOWN.md` |
 | Test Strategy | `docs/planning/04-TEST-STRATEGY.md` |
 | CI/CD Pipeline | `docs/planning/05-CI-CD-PIPELINE.md` |
 | Quality Gates | `docs/planning/06-QUALITY-GATES.md` |
-| Auditoría Técnica | `docs/09-Auditoria.md` |
-| Auditoría 2026-11-19 | `docs/10-Auditoria-2026-11-19.md` |
+| Auditoría Técnica | `docs/archive/09-Auditoria.md` |
+| Auditoría 2026-11-19 | `docs/archive/10-Auditoria-2026-11-19.md` |
 | Guía Operativa | `docs/08-Guia-Server.md` |
 | Migración Oracle Cloud | `docs/11-Guia-Oracle-Cloud.md` |
 | Monitoreo externo | `docs/12-Monitoreo-Externo.md` |

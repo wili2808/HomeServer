@@ -2,6 +2,9 @@
 
 Registro cronológico del desarrollo del HomeServer.
 
+> **Documento histórico.** Registra las sesiones 1–16 y las decisiones de cada momento.
+> Para el estado actual y lo que falta, usar [`00-ESTADO-PROYECTO.md`](../00-ESTADO-PROYECTO.md).
+
 ---
 
 ## 2026-07-06 — Sesión 1: Setup completo + Comet + Caddy

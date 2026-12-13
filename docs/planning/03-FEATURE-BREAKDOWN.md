@@ -4,6 +4,11 @@
 > Incluye: checklist, criterios de aceptación, tests requeridos, archivos afectados, dependencias.
 > Ordenadas por dependencias (topológicas).
 
+> **Estado real (2026-12-13):** F01–F06, F09, F10 y F17 completas; F07/F08 se
+> sustituyen por la migración a Oracle + Tailscale Funnel; F13 y F16 tienen el
+> código/scripts listos pero falta la parte externa (Grafana, VPS); F11, F12,
+> F14 y F15 quedan en Fase C. Ver [`../00-ESTADO-PROYECTO.md`](../00-ESTADO-PROYECTO.md).
+
 ---
 
 ## 📦 Índice de Features

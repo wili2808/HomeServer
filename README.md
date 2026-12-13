@@ -2,6 +2,9 @@
 
 > Infraestructura multimedia personal basada en Docker, desarrollada sobre Windows 11 + WSL Ubuntu, con el objetivo de autoalojar servicios relacionados con Stremio, Trakt y Real-Debrid.
 
+> **Estado actual y próximos pasos:** [`docs/00-ESTADO-PROYECTO.md`](docs/00-ESTADO-PROYECTO.md).
+> Ahí está qué está implementado, qué falta y qué bloquea el avance.
+
 ---
 
 ## Filosofía
@@ -24,11 +27,11 @@ Este proyecto debe poder migrarse a otra PC, Mini PC, Raspberry Pi, VPS o servid
 
 | Categoría       | Servicios                                        | Estado |
 |-----------------|---------------------------------------------------|--------|
-| Infraestructura | Portainer, Caddy, Cloudflare Tunnel               | ✅ |
+| Infraestructura | Portainer, Caddy                                  | ✅ |
+|                 | Cloudflare Tunnel                                 | ⏸️ No configurado (se usa Oracle + Funnel) |
 | Multimedia      | Comet, trakt-sync, trakt-catalog (custom build)   | ✅ |
-|                 | MediaFusion, AIOMetadata                          | ✅ |
+|                 | MediaFusion, AIOMetadata, AIOStreams              | ✅ |
 | Addon Stremio   | stremio-unified (custom build)                    | ✅ |
-
 | Dashboard       | Homepage                                          | ✅ |
 | Monitorización  | Watchtower, Uptime Kuma                           | ✅ |
 
@@ -93,21 +96,24 @@ HomeServer/
 ├── media/                      # Punto de montaje multimedia externo
 ├── assets/                     # Recursos visuales (logos, fondos)
 ├── docs/                       # Documentación
-│   ├── 00-Roadmap.md
+│   ├── 00-ESTADO-PROYECTO.md   # ← estado actual y próximos pasos
+│   ├── 00-Roadmap.md           # único roadmap de producto
+│   ├── README.md               # índice de documentación
 │   ├── 01-Instalacion.md
 │   ├── 02-Arquitectura.md
 │   ├── 03-Servicios.md
 │   ├── 04-Backups.md
 │   ├── 05-Seguridad.md
 │   ├── 08-Guia-Server.md
-│   ├── 09-Auditoria.md
 │   ├── 11-Guia-Oracle-Cloud.md
 │   ├── 12-Monitoreo-Externo.md
 │   ├── 13-Metricas-Prometheus.md
+│   ├── planning/              # features, tests, CI, tracker, anexo de despliegue
 │   ├── api/openapi.yaml      # endpoints del addon y del panel
-│   └── runbooks/             # 7 procedimientos operativos
+│   ├── runbooks/             # 7 procedimientos operativos
+│   └── archive/              # bitácora y auditorías históricas
 ├── tests/load/                 # Scripts k6 (smoke, catalog, meta, stream, mixed)
-├── .github/                    # GitHub Actions (futuro)
+├── .github/                    # CI/CD (workflows + dependabot)
 ├── .build/                     # Dockerfiles personalizados (build local)
 │   ├── stremio-unified/        #   addon unificado (Node/Express + Dockerfile)
 │   └── trakt-catalog/          #   trakt-catalog con catálogos Watched History
@@ -139,6 +145,7 @@ O manualmente:
 docker compose -f compose/docker-compose.yml up -d --build
 ```
 
+> **Índice de documentación:** [`docs/README.md`](docs/README.md).
 > Guía completa (arranque, URLs, tests, troubleshooting): [`docs/08-Guia-Server.md`](docs/08-Guia-Server.md).
 > Migración planificada a VPS gratuita: [`docs/11-Guia-Oracle-Cloud.md`](docs/11-Guia-Oracle-Cloud.md).
 > Backups y restauración: [`docs/04-Backups.md`](docs/04-Backups.md).
@@ -184,16 +191,18 @@ npm run lint
 
 ## Roadmap por fases
 
-| Fase | Enfoque | Servicios |
-|------|---------|-----------|
-| 1 | Infraestructura | WSL, Ubuntu, Docker Engine, Git |
-| 2 | Administración | Portainer, redes Docker, Homepage |
-| 3 | Multimedia | Comet, MediaFusion, AIOMetadata |
-| 4 | Integraciones | Trakt, Real-Debrid, Cloudflare Tunnel |
-| 5 | Automatización | Watchtower, Uptime Kuma, Backups |
-| 6 | Desarrollo propio | Dashboard React, API, addon Stremio |
+| Fase | Enfoque | Estado |
+|------|---------|--------|
+| 1 | Infraestructura: WSL, Docker, red, Portainer | ✅ |
+| 2 | Multimedia: Comet, MediaFusion, AIOStreams, AIOMetadata, Trakt | ✅ |
+| 3 | Operación: Homepage, Uptime Kuma, backups, métricas | ✅ |
+| 4 | Exposición 24/7: Oracle + Tailscale Funnel | 🟡 |
+| 5 | Automatización: backups programados y restore verificado | 🟡 |
+| 6 | Desarrollo propio: addon unificado + config server-side | 🟡 |
+| 7 | Escala: multi-dispositivo, tracing, CI avanzado | ⬜ |
 
-Detalles en [`docs/00-Roadmap.md`](docs/00-Roadmap.md).
+Detalles en [`docs/00-Roadmap.md`](docs/00-Roadmap.md) y opciones de despliegue en
+[`docs/planning/02-ANEXO-DESPLIEGUE.md`](docs/planning/02-ANEXO-DESPLIEGUE.md).
 
 ---
 
@@ -230,7 +239,14 @@ Todos esos archivos se mantienen únicamente en la máquina local.
 
 ## Estado
 
-🚧 Proyecto en desarrollo — Comet, MediaFusion, AIOStreams, addons Trakt y el addon unificado (contenedor `stremio-unified`) funcionales. El addon incluye tests (`npm test`), lint, healthchecks y endurecimiento HTTP. Ver `docs/06-Progreso.md` para la bitácora, `docs/08-Guia-Server.md` para la guía operativa y `docs/09-Auditoria.md` para riesgos y pendientes.
+🟢 **MVP funcional en LAN.** El addon unificado corre en contenedor con catálogos, metadata,
+streams, acciones Trakt y config server-side cifrada. Tiene 211 tests, lint limpio, métricas,
+backups y runbooks.
+
+🟡 **Pendiente para producción 24/7:** migrar el TLS antes del 22/12 (Oracle + Tailscale Funnel),
+desbloquear el CI de GitHub y cerrar la configuración externa (Healthchecks, B2, Grafana).
+
+Ver [`docs/00-ESTADO-PROYECTO.md`](docs/00-ESTADO-PROYECTO.md) para el detalle y el backlog ordenado.
 
 ---
 

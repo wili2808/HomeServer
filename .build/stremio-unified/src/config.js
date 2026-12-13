@@ -11,7 +11,7 @@ import { z } from 'zod';
  *  - resolución de la URL pública (proxy/túnel)
  *
  * La migración a configId + cifrado en servidor está planificada en
- * docs/09-Auditoria.md (SEC-01). Mientras tanto, nunca loguear el valor crudo.
+ * docs/archive/09-Auditoria.md (SEC-01). Mientras tanto, nunca loguear el valor crudo.
  */
 
 export const MAX_CONFIG_LENGTH = 24_000;

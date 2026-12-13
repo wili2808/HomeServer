@@ -1,5 +1,8 @@
 # Índice de Planificación — HomeServer Unified
 
+> **Estado actual:** [`../00-ESTADO-PROYECTO.md`](../00-ESTADO-PROYECTO.md).
+> Ese documento manda; aquí solo está el detalle de planificación.
+
 > **Objetivo:** Documentos guía para ejecutar el trabajo de forma prolija, trazable y con calidad profesional.
 > Cada documento es una **tarea ejecutable** con checklist, criterios de aceptación y dependencias.
 
@@ -9,36 +12,37 @@
 
 | # | Documento | Propósito | Estado |
 |---|-----------|-----------|--------|
-| **01** | `01-LIMPIEZA-SEGURIDAD-GITHUB.md` | Limpieza de secretos, historial Git, hardening para publicación segura en GitHub | 🟡 Pendiente |
-| **02** | `02-ROADMAP-DESPLIEGUE-PROFESIONAL.md` | Fases para llevar el addon a producción profesional (Stremio-ready, 24/7, observable) | 🟡 Pendiente |
-| **03** | `03-FEATURE-BREAKDOWN.md` | Desglose completo en features independientes, ordenadas por dependencias | 🟡 Pendiente |
-| **04** | `04-TEST-STRATEGY.md` | Estrategia de testing: unit, integration, contract, e2e, performance, security | 🟡 Pendiente |
-| **05** | `05-CI-CD-PIPELINE.md` | Pipeline GitHub Actions: lint, test, build, scan, deploy, release | 🟡 Pendiente |
-| **06** | `06-QUALITY-GATES.md` | Quality gates obligatorios por fase (Definition of Done) | 🟡 Pendiente |
-| **07** | `07-EXECUTION-TRACKER.md` | Tracker de ejecución: estado, due dates, bloqueos, responsable | 🟡 Pendiente |
+| **01** | `01-LIMPIEZA-SEGURIDAD-GITHUB.md` | Limpieza de secretos, historial Git, hardening para publicación segura en GitHub | ✅ Ejecutado (F01) |
+| **02** | `02-ANEXO-DESPLIEGUE.md` | **Anexo:** dónde corre el addon y cómo se termina el TLS (opciones, diagramas, variables) | 🟢 Referencia viva |
+| **03** | `03-FEATURE-BREAKDOWN.md` | Desglose completo en features independientes, ordenadas por dependencias | 🟢 Referencia viva |
+| **04** | `04-TEST-STRATEGY.md` | Estrategia de testing: unit, integration, contract, e2e, performance, security | 🟢 Referencia viva (211 tests) |
+| **05** | `05-CI-CD-PIPELINE.md` | Pipeline GitHub Actions: lint, test, build, scan, deploy, release | 🟡 Workflow listo; billing bloquea runs |
+| **06** | `06-QUALITY-GATES.md` | Quality gates obligatorios por fase (Definition of Done) | 🟡 Gate de coverage 80 % sin cumplir |
+| **07** | `07-EXECUTION-TRACKER.md` | Tracker de ejecución: estado, due dates, bloqueos, responsable | 🟢 Actualizado |
 
 ---
 
-## 🎯 Cómo Usar Esta Planificación
+## 🎯 Cómo usar esta planificación
 
-1. **Leer en orden** (01 → 07) para entender el flujo completo
-2. **Ejecutar 01 primero** — es bloqueante para cualquier push a GitHub público
-3. **Features en 03** se trabajan en ramas `feature/<nombre>` con PRs a `develop`
-4. **Cada feature** tiene su propio checklist en 03 y quality gates en 06
-5. **Tracker 07** se actualiza diariamente para visibilidad de progreso
+1. **Estado y prioridades:** [`../00-ESTADO-PROYECTO.md`](../00-ESTADO-PROYECTO.md).
+2. **Roadmap único:** [`../00-Roadmap.md`](../00-Roadmap.md).
+3. **Qué construir:** features en `03`, en ramas `feature/<slug>` con PR a `develop`.
+4. **Cómo probar y cuándo está Done:** `04` y `06`.
+5. **Dónde corre:** `02-ANEXO-DESPLIEGUE.md`.
+6. **Qué se ejecutó:** `07-EXECUTION-TRACKER.md`.
 
 ---
 
-## 🔗 Referencias Existentes (No Duplicar)
+## 🔗 Referencias existentes (no duplicar)
 
-| Documento | Contenido Clave |
+| Documento | Contenido clave |
 |-----------|-----------------|
-| `09-Auditoria.md` | Hallazgos P0-P3, quick wins, plan 90 días, opciones nube |
-| `10-Auditoria-2026-11-19.md` | Bloques 1-7 implementados, pendientes Fase 2/3 |
-| `06-Progreso.md` | Bitácora completa sesiones 1-15, decisiones técnicas |
-| `07-Desarrollo.md` | Plan original por etapas (0-7), arquitectura, decisiones |
-| `08-Guia-Server.md` | Guía operativa: arranque, URLs, tests, troubleshooting |
-| `05-Seguridad.md` | Consideraciones básicas (actualizar con hallazgos P0) |
+| [`../archive/09-Auditoria.md`](../archive/09-Auditoria.md) | Hallazgos P0-P3, quick wins, plan 90 días, opciones nube (histórico) |
+| [`../archive/10-Auditoria-2026-11-19.md`](../archive/10-Auditoria-2026-11-19.md) | Bloques 1-7 implementados (histórico) |
+| [`../archive/06-Progreso.md`](../archive/06-Progreso.md) | Bitácora de sesiones 1–16 (histórico) |
+| [`../archive/07-Desarrollo.md`](../archive/07-Desarrollo.md) | Plan original por etapas (histórico) |
+| [`../08-Guia-Server.md`](../08-Guia-Server.md) | Guía operativa: arranque, URLs, tests, troubleshooting |
+| [`../05-Seguridad.md`](../05-Seguridad.md) | Postura de seguridad actual |
 
 ---
 
@@ -57,5 +61,10 @@
 
 ## ⚡ Próximo Paso Inmediato
 
-> **Ejecutar `01-LIMPIEZA-SEGURIDAD-GITHUB.md` completo antes de cualquier otra cosa.**
-> Sin esto, el repositorio no es publicable ni colaborable de forma segura.
+> **1. Resolver el TLS antes del 2026-12-22** (el cert `local-ip.co` no se renueva):
+> migrar a Oracle + Tailscale Funnel o publicar con Caddy + `sslip.io`.
+> **2.** Desbloquear GitHub Actions (billing) o usar `scripts/ci-local.ps1`.
+> **3.** Configurar backups remotos, Healthchecks y Grafana Cloud.
+>
+> El resto del backlog está priorizado en
+> [`../00-ESTADO-PROYECTO.md`](../00-ESTADO-PROYECTO.md#4-qué-falta-backlog-ordenado).

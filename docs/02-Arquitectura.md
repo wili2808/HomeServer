@@ -1,8 +1,10 @@
 # Arquitectura
 
-> Última revisión: 2026-12-12.
+> Última revisión: 2026-12-13.
 > Estado actual: PC con Windows 11 + WSL2. Destino: VPS Oracle Always Free
-> (`docs/11-Guia-Oracle-Cloud.md`).
+> (`docs/11-Guia-Oracle-Cloud.md`). Estado y pendientes:
+> [`00-ESTADO-PROYECTO.md`](00-ESTADO-PROYECTO.md).
+> ⚠️ El cert `*.my.local-ip.co` de `:3443` vence el 2026-12-22.
 
 ## 1. Topología actual (PC)
 
@@ -21,7 +23,7 @@
    │  Comet         :3336     │
    │  MediaFusion   :3337     │
    │  AIOStreams    :3338     │
-   │  AIOMetadata   :3339     │
+   │  AIOMetadata   :3232     │
    │                          │
    │  Homepage      :3000     │
    │  Uptime Kuma   :3001     │
@@ -71,7 +73,7 @@
 | `comet` | `ghcr.io/g0ldyy/comet` | 3336 | Agregador torrents + debrid |
 | `mediafusion` | `mhdzumair/mediafusion` | 3337 | Streams + catálogos |
 | `aiostreams` | `ghcr.io/viren070/aiostreams` | 3338 | Agregador universal |
-| `aiometadata` | `ghcr.io/cedya77/aiometadata` | 3339 | Metadata enriquecida |
+| `aiometadata` | `ghcr.io/cedya77/aiometadata` | 3232 | Metadata enriquecida |
 | `mediafusion-worker` | `mhdzumair/mediafusion` | — | Scraping en background |
 | `caddy` | `caddy:latest` | 80/443/8080 | Reverse proxy local (PC) |
 | `homepage` | `ghcr.io/gethomepage/homepage` | 3000 | Dashboard |
@@ -160,7 +162,7 @@ Guía: `docs/12-Monitoreo-Externo.md`. Runbooks: `docs/runbooks/`.
 | 3336 | Comet | LAN |
 | 3337 | MediaFusion | LAN |
 | 3338 | AIOStreams | LAN |
-| 3339 | AIOMetadata | LAN |
+| 3232 | AIOMetadata | LAN |
 | 3000 | Homepage | LAN |
 | 3001 | Uptime Kuma | LAN |
 | 9000 | Portainer | LAN |

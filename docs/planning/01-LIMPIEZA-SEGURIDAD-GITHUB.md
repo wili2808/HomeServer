@@ -1,7 +1,12 @@
 # 01 — Limpieza de Seguridad para GitHub Público
 
-> **Bloqueante absoluto:** Este documento debe completarse **al 100%** antes de hacer push a cualquier repositorio público o compartido.
-> Basado en hallazgos **SEC-01 a SEC-06** y **OPS-03, OPS-04** de `docs/09-Auditoria.md` y `docs/10-Auditoria-2026-11-19.md`.
+> **Estado: ✅ ejecutado (F01, 2026-12-10).** Se rotaron los secretos, se limpió el
+> historial con `git filter-repo`, `gitleaks` quedó en 0 hallazgos y el repo es público.
+> Se conserva como referencia del procedimiento. Estado actual:
+> [`../00-ESTADO-PROYECTO.md`](../00-ESTADO-PROYECTO.md).
+
+> **Bloqueante absoluto (histórico):** Este documento debía completarse **al 100%** antes de hacer push a cualquier repositorio público o compartido.
+> Basado en hallazgos **SEC-01 a SEC-06** y **OPS-03, OPS-04** de `docs/archive/09-Auditoria.md` y `docs/archive/10-Auditoria-2026-11-19.md`.
 
 ---
 
@@ -404,8 +409,8 @@ gitleaks detect --source . --verbose --config .gitleaks.toml
 
 ## 🔗 Referencias
 
-- `docs/09-Auditoria.md` — Secciones 3 (SEC-01 a SEC-06), 6 (OPS-03, OPS-04)
-- `docs/10-Auditoria-2026-11-19.md` — Bloque 3 (seguridad) implementado, pendiente config server-side
+- `docs/archive/09-Auditoria.md` — Secciones 3 (SEC-01 a SEC-06), 6 (OPS-03, OPS-04)
+- `docs/archive/10-Auditoria-2026-11-19.md` — Bloque 3 (seguridad) implementado, pendiente config server-side
 - `docs/05-Seguridad.md` — Actualizar con hallazgos reales post-auditoría
 
 ---

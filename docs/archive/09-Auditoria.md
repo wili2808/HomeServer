@@ -1,5 +1,9 @@
 # Auditoría técnica — HomeServer + Addon Unificado
 
+> **Documento histórico (2026-11-11).** Refleja los hallazgos y el plan de aquel momento.
+> Varios puntos ya están resueltos. Para el estado actual, usar
+> [`00-ESTADO-PROYECTO.md`](../00-ESTADO-PROYECTO.md).
+
 > Fecha: 2026-11-11 · Alcance: `compose/`, `.build/stremio-unified/`, `.build/trakt-*`,
 > `configs/`, `scripts/`, documentación y estado del repositorio.
 > Objetivo: detectar riesgos, mejoras de eficiencia y definir una ruta profesional
@@ -707,7 +711,7 @@ docker build --pull -t homeserver-unified:local .
 
 ### 12.3 Referencias internas
 - `docs/08-Guia-Server.md` — operación y troubleshooting.
-- `docs/06-Progreso.md` — bitácora de decisiones (Device Flow, HTTPS local).
+- `docs/archive/06-Progreso.md` — bitácora de decisiones (Device Flow, HTTPS local).
 - `.build/stremio-unified/src/auth/trakt.js` — flujo OAuth.
 - `.build/stremio-unified/src/routes/trakt-sync.js` — acciones y payloads Trakt.
 

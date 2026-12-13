@@ -3,6 +3,11 @@
 > **Objetivo:** Criterios objetivos, medibles y obligatorios para considerar una feature/phase "Done".
 > Sin quality gates → no hay merge a `develop` ni release a `master`.
 
+> **Estado real (2026-12-13):** los gates de lint, tests, contract tests, audit,
+> build, Trivy y gitleaks se cumplen localmente. **El gate de cobertura ≥ 80 %
+> no se cumple** (71,36 %). El pipeline de CI no puede validarse por el billing
+> de GitHub. Los gates de deploy/release quedan para después de Oracle.
+
 ---
 
 ## 🎯 Filosofía
@@ -223,5 +228,5 @@
 - `docs/planning/03-FEATURE-BREAKDOWN.md` — Tests requeridos por feature
 - `docs/planning/04-TEST-STRATEGY.md` — Umbrales de cobertura, comandos
 - `docs/planning/05-CI-CD-PIPELINE.md` — Jobs de CI que validan gates
-- `docs/09-Auditoria.md` — Sección 11 (Checklist go-live)
-- `docs/10-Auditoria-2026-11-19.md` — Bloques 1-7 validados
+- `docs/archive/09-Auditoria.md` — Sección 11 (Checklist go-live)
+- `docs/archive/10-Auditoria-2026-11-19.md` — Bloques 1-7 validados

@@ -3,6 +3,11 @@
 > **Objetivo:** Pipeline completo: lint → test → audit → build → scan → sign → push → deploy staging → release → rollback.
 > Basado en auditoría: `.github/workflows/ci.yml` YA CREADO (Bloque 7), completar y extender.
 
+> **Estado real (2026-12-13):** `ci.yml` y `dependabot.yml` están completos
+> (gitleaks, lint, tests+cobertura, audit, build, Trivy, SBOM, GHCR). **Los runs
+> fallan por billing de GitHub, no por el workflow.** Mientras tanto se usa
+> `scripts/ci-local.ps1`. Firma cosign y release automation (F15) quedan pendientes.
+
 ---
 
 ## 🎯 Pipeline Overview
@@ -823,8 +828,8 @@ local antes de mergear.
 
 ## 🔗 Referencias
 
-- `docs/09-Auditoria.md` — Sección 8.1 (Bloque 7: CI creado), Sección 11 (Checklist go-live)
-- `docs/10-Auditoria-2026-11-19.md` — Bloque 7 implementado
+- `docs/archive/09-Auditoria.md` — Sección 8.1 (Bloque 7: CI creado), Sección 11 (Checklist go-live)
+- `docs/archive/10-Auditoria-2026-11-19.md` — Bloque 7 implementado
 - `docs/planning/03-FEATURE-BREAKDOWN.md` — F05, F15
 - `docs/planning/04-TEST-STRATEGY.md` — Jobs de test matrix
 - `docs/planning/06-QUALITY-GATES.md` — Gates por fase
