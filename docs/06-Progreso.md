@@ -839,12 +839,27 @@ y ~1 GB que se repueblan). El backup lean pesa **76 MB y tarda ~19 s**; con
 | `tests/metrics.test.js` | 5 tests (deshabilitado, 401, 200, cardinalidad, request exitoso) |
 | `docs/13-Metricas-Prometheus.md` | Scrape de Grafana Cloud, PromQL y alertas |
 
+### F16 — Tests de carga (scripts)
+
+| Archivo | Cambio |
+|---|---|
+| `tests/load/common.js` | `BASE_URL`/`CONFIG_ID`, helpers de request y thresholds comunes |
+| `tests/load/smoke.js` | 1 VU; valida el addon antes de cargar |
+| `tests/load/catalog-load.js`, `meta-load.js`, `stream-load.js` | Ramp-up configurable con `VUS` |
+| `tests/load/mixed-load.js` | 70% streams / 20% meta / 10% catálogos |
+| `tests/load/README.md` | Uso, Docker, umbrales e interpretación |
+
+`requireEnv()` corre en `setup()` para que `k6 inspect` parsee sin variables y
+la ejecución falle con un mensaje claro si falta configuración.
+
 ### Validación
 
 - `npm test`: **207 passed + 4 skipped** (211 total); coverage 71.4% líneas.
 - `npm run lint`: limpio.
 - OpenAPI parseado (16 paths, 4 schemas).
 - Imagen Docker reconstruida con `prom-client`.
+- `k6 inspect`: 5/5 scripts OK.
+- `smoke.js` local: 2 requests, 0% errores, p95 27 ms.
 
 ### Pendiente
 

@@ -903,6 +903,8 @@ Causas típicas:
 - [ ] Instalar Tailscale, habilitar HTTPS/Funnel, desactivar expiración de clave.
 - [ ] Configurar `PUBLIC_URL`, `SERVER_URL`, `TRUST_PROXY=1`, `CONFIGURE_TOKEN`.
 - [ ] Verificar salud, manifiesto, catálogo, stream y acciones.
+- [ ] Correr `tests/load/smoke.js` contra la VPS (ver `tests/load/README.md`).
+- [ ] Opcional: `mixed-load.js` con `VUS=10` para comparar con la PC.
 - [ ] Reinstalar Stremio con la URL nueva.
 - [ ] Probar desde datos móviles con la PC apagada.
 - [ ] Programar backups automáticos.

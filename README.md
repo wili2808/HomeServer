@@ -106,6 +106,7 @@ HomeServer/
 │   ├── 13-Metricas-Prometheus.md
 │   ├── api/openapi.yaml      # endpoints del addon y del panel
 │   └── runbooks/             # 7 procedimientos operativos
+├── tests/load/                 # Scripts k6 (smoke, catalog, meta, stream, mixed)
 ├── .github/                    # GitHub Actions (futuro)
 ├── .build/                     # Dockerfiles personalizados (build local)
 │   ├── stremio-unified/        #   addon unificado (Node/Express + Dockerfile)

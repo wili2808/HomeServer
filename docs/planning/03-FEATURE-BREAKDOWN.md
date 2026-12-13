@@ -714,29 +714,40 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 **Objetivo:** Tests de carga k6 + chaos engineering básico
 
 #### Checklist
-- [ ] **k6 Scripts:** `tests/load/`
-  - `stream-load.js`: 100 VUs, 5 min, ramp-up, `GET /c/{id}/stream/series/tt0111161:1:1.json`
-  - `catalog-load.js`: 50 VUs, `GET /c/{id}/catalog/movie/trakt-trending.json?skip=0&limit=20`
-  - `meta-load.js`: 50 VUs, `GET /c/{id}/meta/series/tt0111161.json`
-  - `mixed-load.js`: combinación realista (70% stream, 20% meta, 10% catalog)
-- [ ] **Thresholds:** p99 < 2s (stream), p99 < 1s (meta/catalog), error rate < 1%
-- [ ] **CI Integration:** Job `load-test` en `release.yml` (o manual) contra staging
+- [x] **k6 Scripts:** `tests/load/`
+  - `stream-load.js`: ramp-up configurable (`VUS`, default 10), `GET /c/{id}/stream/series/tt0111161:1:1.json`
+  - `catalog-load.js`: ramp-up, catálogo + `skip=100`
+  - `meta-load.js`: ramp-up, metadata de película
+  - `mixed-load.js`: 70% stream, 20% meta, 10% catalog
+  - `smoke.js`: 1 VU, valida el addon antes de cargar
+- [x] **Thresholds:** p99 < 2.5 s (stream), p99 < 1.5 s (catalog) / < 1 s (meta), error rate < 1%
+- [ ] **CI Integration:** Job `load-test` en `release.yml` (bloqueado por billing de GitHub; ejecución manual documentada)
 - [ ] **Chaos (Opcional):** Litmus/Gremlin: kill pod `stremio-unified`, latency injection, Redis down
-- [ ] **Resultados:** Dashboard k6 + reporte HTML en artifacts
+- [x] **Resultados:** `k6 run --summary-export` (documentado en `tests/load/README.md`)
+
+#### 📝 Registro de Ejecución — 2026-12-13
+
+| Validación | Resultado |
+|------------|-----------|
+| `k6 inspect` (5 scripts) | ✅ parsean con el módulo `common.js` |
+| `smoke.js` contra el stack local | ✅ 2 requests, 0% errores, p95 27 ms |
+| `requireEnv` en `setup()` | ✅ falla claro si falta `BASE_URL`/`CONFIG_ID` |
+| Carga completa | ⏳ pendiente contra la VPS (evitar saturar Trakt/Real-Debrid) |
 
 #### Criterios de Aceptación
-- `k6 run tests/load/mixed-load.js` pasa thresholds en staging
-- Reporte HTML generado y subido a CI artifacts
-- Chaos experiment: kill pod → recovery < 30s (healthcheck + restart policy)
+- [ ] `k6 run tests/load/mixed-load.js` pasa thresholds en staging
+- [x] Scripts y thresholds versionados; `smoke.js` validado localmente
+- [ ] Reporte HTML generado y subido a CI artifacts (requiere CI)
+- [ ] Chaos experiment: kill pod → recovery < 30s (healthcheck + restart policy)
 
 #### Tests Requeridos
 - `tests/load/*.js` (4 scripts k6)
 - CI job ejecuta en staging pre-release
 
 #### Archivos Afectados
-- `tests/load/` (nuevo directorio)
-- `.github/workflows/load-test.yml` (nuevo, manual trigger)
-- `docs/load-test-results/` (reportes archivados)
+- `tests/load/` (nuevo directorio: `common.js`, `smoke.js`, `catalog-load.js`, `meta-load.js`, `stream-load.js`, `mixed-load.js`, `README.md`)
+- `.github/workflows/load-test.yml` (pendiente; bloqueado por billing)
+- `docs/load-test-results/` (reportes archivados, opcional)
 
 ---
 
