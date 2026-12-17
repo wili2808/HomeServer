@@ -528,7 +528,7 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 ---
 
 ### **F18: config-panel-session-auth** ✅ BAJO
-**Rama:** `feature/config-panel-session-auth`
+**Rama:** `feature/config-panel-session-auth` (merge FF a `master` y push el 2026-12-17, `423209f`)
 **Objetivo:** login real del panel con formulario + cookie de sesión firmada; proteger `/`, `/index.html`, `/configure` y `/api/*` sin guardar el token crudo; separar CORS del plano de datos y validar `Origin` (CSRF).
 
 #### Checklist

@@ -1,6 +1,6 @@
 # 00 — Estado del Proyecto y Próximos Pasos
 
-> **Última revisión:** 2026-12-17 · **Rama:** `feature/config-panel-session-auth` (F18)
+> **Última revisión:** 2026-12-17 · **HEAD:** `423209f` (`master`, F18 mergeada y pusheada)
 > **Este documento es la fuente de verdad del estado.** Si algo no coincide con otro doc,
 > vale esto (y se corrige el otro doc).
 

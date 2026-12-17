@@ -99,7 +99,7 @@
 | **F12: multi-device-config** | ⬜ Not Started (post-migración) | - | - | - | 18 (int+e2e) | API | ☐ |
 | **F14: observability-tracing** | ⏸️ Deferida (costo/beneficio) | - | - | - | 15 (unit+int) | Tempo setup | ☐ |
 | **F15: advanced-ci-cd** | ⏸️ Deferida (requiere CI de GitHub) | - | - | - | Pipeline | Release.yml | ☐ |
-| **F18: config-panel-session-auth** | ✅ **DONE** | `feature/config-panel-session-auth` | pendiente | lint + 231 tests locales + vivo 29/29 OK (CI bloqueado por billing) | **20** nuevos (session/panel/rate-limit) | 72,81 % lines | Seguridad, OpenAPI, Guía, Runbook | ☑ |
+| **F18: config-panel-session-auth** | ✅ **DONE** | `master` (merge FF de `feature/config-panel-session-auth`, `423209f`) | — (push directo) | lint + 231 tests locales + vivo 29/29 OK (CI bloqueado por billing) | **20** nuevos (session/panel/rate-limit) | 72,81 % lines | Seguridad, OpenAPI, Guía, Runbook | ☑ |
 
 > F13, F16 y F17 ya figuran en la tabla de Fase B para no duplicar su estado.
 
