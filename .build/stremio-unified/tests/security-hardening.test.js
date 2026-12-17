@@ -38,20 +38,40 @@ describe('F04 — protección de /configure', () => {
     expect(res.text).toContain('<!DOCTYPE html>');
   });
 
-  it('acepta el token por cookie HttpOnly', async () => {
+  it('acepta la cookie de sesión firmada tras login', async () => {
+    const login = await request(app)
+      .post('/api/auth/login')
+      .send({ token: TOKEN })
+      .expect(200);
+    const setCookie = login.headers['set-cookie'];
+    expect(setCookie).toBeTruthy();
+    const cookiePair = String(setCookie[0]).split(';')[0];
+    expect(cookiePair).toMatch(/^configure_session=/);
+    expect(cookiePair).not.toContain(TOKEN);
+
     await request(app)
       .get('/configure')
-      .set('Cookie', [`configure_token=${TOKEN}`])
+      .set('Cookie', cookiePair)
       .expect(200);
   });
 
-  it('canjea ?token= por cookie y redirige sin el token en la URL', async () => {
+  it('rechaza la cookie vieja con el token crudo', async () => {
+    await request(app)
+      .get('/configure')
+      .set('Cookie', [`configure_token=${TOKEN}`])
+      .expect(401);
+  });
+
+  it('canjea ?token= por cookie de sesión y redirige sin el token en la URL', async () => {
     const res = await request(app)
       .get(`/configure?token=${TOKEN}`)
       .expect(302);
     expect(res.headers.location).toBe('/configure');
-    expect(String(res.headers['set-cookie'])).toContain('configure_token=');
-    expect(String(res.headers['set-cookie'])).toContain('HttpOnly');
+    const setCookie = String(res.headers['set-cookie']);
+    expect(setCookie).toContain('configure_session=');
+    expect(setCookie).not.toContain(TOKEN);
+    expect(setCookie).not.toContain('configure_token=');
+    expect(setCookie).toContain('HttpOnly');
   });
 
   it('rechaza un token incorrecto', async () => {

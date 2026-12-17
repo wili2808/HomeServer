@@ -1,6 +1,6 @@
 import express from 'express';
 import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { dirname, join, posix } from 'path';
 import { readFileSync } from 'fs';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -13,13 +13,15 @@ import { postgresPool } from './db/postgres.js';
 import { redisClient, isRedisReady } from './db/redis.js';
 import { configStorageInfo } from './db/config-store.js';
 import { intEnv } from './lib/env.js';
-import { parseCookies, safeEqual } from './lib/security.js';
+import { safeEqual } from './lib/security.js';
+import { requireConfigureAccess, requireSameOrigin } from './middleware/configure-auth.js';
 import {
   resolveRequestConfig,
   applyLegacyDeprecation,
   configErrorBody,
   configErrorStatus
 } from './lib/config-resolver.js';
+import authPanelRouter from './routes/auth-panel.js';
 import traktAuthRouter from './auth/trakt.js';
 import configServerRouter from './routes/config-server.js';
 import catalogRouter from './routes/catalog.js';
@@ -43,43 +45,26 @@ const rateLimitMax = intEnv('RATE_LIMIT_MAX', 600, { min: 30 });
 const authRateLimitMax = intEnv('AUTH_RATE_LIMIT_MAX', 30, { min: 10 });
 const configureRateLimitMax = intEnv('CONFIGURE_RATE_LIMIT_MAX', 60, { min: 5 });
 const apiRateLimitMax = intEnv('API_RATE_LIMIT_MAX', 120, { min: 10 });
-const CONFIGURE_TOKEN = process.env.CONFIGURE_TOKEN || '';
+const loginRateLimitMax = intEnv('LOGIN_RATE_LIMIT_MAX', 10, { min: 3 });
 
-/**
- * Protege /configure cuando `CONFIGURE_TOKEN` está definido.
- * - Primer acceso: `/configure?token=...`; se cambia por una cookie HttpOnly y
- *   se redirige sin el token en la URL.
- * - Accesos siguientes: cookie o header `X-Configure-Token`.
- * Sin `CONFIGURE_TOKEN` el comportamiento es el de siempre (LAN).
- */
-function requireConfigureAccess(req, res, next) {
-  if (!CONFIGURE_TOKEN) return next();
-
-  const provided = req.get('x-configure-token')
-    || parseCookies(req).configure_token
-    || req.query.token;
-
-  if (!safeEqual(provided, CONFIGURE_TOKEN)) {
-    return res.status(401).type('text/plain').send(
-      'Configuración protegida. Abre /configure?token=<CONFIGURE_TOKEN>.'
-    );
-  }
-
-  if (req.query.token) {
-    res.cookie('configure_token', CONFIGURE_TOKEN, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: req.secure,
-      maxAge: 12 * 60 * 60 * 1000,
-      path: '/'
-    });
-    const url = new URL(req.originalUrl, 'http://local');
-    url.searchParams.delete('token');
-    return res.redirect(url.pathname + (url.search || ''));
-  }
-
-  next();
+/** El plano de administración no se expone a orígenes de terceros. */
+function isAdminPlane(pathname) {
+  return pathname === '/api'
+    || pathname.startsWith('/api/')
+    || pathname === '/configure'
+    || pathname.startsWith('/configure/')
+    || pathname === '/'
+    || pathname === '/index.html'
+    || pathname === '/login.html'
+    || pathname === '/auth'
+    || pathname.startsWith('/auth/');
 }
+
+const dataPlaneCors = cors({
+  origin: '*',
+  methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  maxAge: 86400
+});
 
 /**
  * Construye la app Express. No abre puertos ni inicializa DB/Redis.
@@ -120,7 +105,12 @@ export function createApp() {
     crossOriginResourcePolicy: { policy: 'cross-origin' }
   }));
   app.use(compression());
-  app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'], maxAge: 86400 }));
+  // CORS abierto sólo para el plano de datos (manifest, catálogo, meta, stream,
+  // acciones firmadas). `/api/*`, `/configure` y `/auth/*` son same-origin.
+  app.use((req, res, next) => {
+    if (isAdminPlane(req.path)) return next();
+    return dataPlaneCors(req, res, next);
+  });
 
   // Log mínimo sin secretos. La config (con tokens) viaja en la URL, así que
   // nunca logueamos el path crudo: usamos el patrón de ruta de Express y, para
@@ -180,8 +170,55 @@ export function createApp() {
     message: { error: 'Too many API requests' }
   }));
 
-  app.use(express.json({ limit: '256kb' }));
+  // CSRF: las mutaciones de `/api/*` sólo aceptan el mismo origen cuando viene
+  // header Origin (clientes sin Origin como curl/scripts siguen funcionando).
+  // Va antes de parsear el body para no procesar payloads de otro origen.
+  app.use('/api', requireSameOrigin);
+
+  // ─── Autenticación del panel (F18) ──────────────────
+  app.use('/api/auth/login', rateLimit({
+    windowMs: 60_000,
+    limit: loginRateLimitMax,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: {
+      error: {
+        code: 'rate_limited',
+        message: 'Demasiados intentos de inicio de sesión. Esperá un minuto.'
+      }
+    }
+  }));
+  app.use('/api/auth', express.json({ limit: '256kb' }), authPanelRouter);
+
+  // `/`, `/index.html` y `/configure` exigen sesión cuando hay CONFIGURE_TOKEN.
+  // El guard normaliza la ruta (decode %, //, /./, \\ y mayúsculas en FS
+  // case-insensitive) para que ninguna variante de /index.html esquive la auth
+  // al caer en express.static.
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    let decoded;
+    try {
+      decoded = decodeURIComponent(req.path);
+    } catch {
+      return next();
+    }
+    const normalized = posix.normalize(
+      decoded.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
+    ).replace(/\/+$/, '') || '/';
+
+    if (normalized === '/') {
+      return requireConfigureAccess(req, res, () => res.redirect('/configure'));
+    }
+    if (normalized.toLowerCase() === '/index.html') {
+      return requireConfigureAccess(req, res, () => {
+        res.set('Cache-Control', 'no-store');
+        res.sendFile(join(publicDir, 'index.html'));
+      });
+    }
+    next();
+  });
   app.use(express.static(publicDir, {
+    index: false,
     maxAge: '1h',
     setHeaders: (res, filePath) => {
       if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-store');
@@ -231,8 +268,9 @@ export function createApp() {
   });
 
   // ─── Config server-side (F03) ───────────────────────
-  // Protegida por CONFIGURE_TOKEN cuando está definido (header o cookie).
-  app.use('/api/config', requireConfigureAccess, configServerRouter);
+  // Protegida por sesión firmada (F18) o header X-Configure-Token. El body se
+  // parsea después de autenticar para no aceptar payloads anónimos.
+  app.use('/api/config', requireConfigureAccess, express.json({ limit: '256kb' }), configServerRouter);
 
   // ─── Configuración ──────────────────────────────────
   app.use('/configure', rateLimit({
@@ -249,10 +287,6 @@ export function createApp() {
   });
 
   app.get(['/c/:configId/configure', '/:config/configure'], (req, res) => {
-    res.redirect('/configure');
-  });
-
-  app.get('/', (req, res) => {
     res.redirect('/configure');
   });
 

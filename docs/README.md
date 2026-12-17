@@ -20,7 +20,7 @@
 | Documento | Rol |
 |-----------|-----|
 | [`planning/00-INDICE-PLANIFICACION.md`](planning/00-INDICE-PLANIFICACION.md) | Índice de planificación |
-| [`planning/03-FEATURE-BREAKDOWN.md`](planning/03-FEATURE-BREAKDOWN.md) | Detalle ejecutable por feature (F01–F17) |
+| [`planning/03-FEATURE-BREAKDOWN.md`](planning/03-FEATURE-BREAKDOWN.md) | Detalle ejecutable por feature (F01–F18) |
 | [`planning/04-TEST-STRATEGY.md`](planning/04-TEST-STRATEGY.md) | Estrategia de testing |
 | [`planning/05-CI-CD-PIPELINE.md`](planning/05-CI-CD-PIPELINE.md) | Pipeline y gates |
 | [`planning/06-QUALITY-GATES.md`](planning/06-QUALITY-GATES.md) | Definition of Done |

@@ -9,7 +9,8 @@
 |---|---|---|
 | `CONFIG_ENCRYPTION_KEY` | `.env.unified` | Sin re-cifrar, las configs dejan de descifrar |
 | `ACTION_SECRET` | `.env.unified` | Los enlaces de acción viejos dan 403 |
-| `CONFIGURE_TOKEN` | `.env.unified` | Cookies/headers viejos dan 401 |
+| `CONFIGURE_TOKEN` | `.env.unified` | Cookies/headers viejos dan 401; las sesiones firmadas dejan de válidas |
+| `SESSION_SECRET` | `.env.unified` | Invalida las cookies de sesión del panel (los usuarios reabren `/configure`) |
 | `UNIFIED_DB_PASSWORD` | `compose/.env` + `DATABASE_URL` | El addon no conecta hasta actualizar ambos |
 | `TRAKT_CLIENT_ID` / `TRAKT_CLIENT_SECRET` | `.env.unified` + Trakt | Hay que reconectar OAuth |
 | `TMDB_API_KEY`, `FANART_API_KEY`, `RPDB_API_KEY`, `MDBLIST_API_KEY` | `.env.unified` | Metadatos/arte fallan hasta actualizar |
@@ -42,8 +43,12 @@ Rotar en un momento de poco uso; no requiere detener la base.
 
 1. Generar: `openssl rand -hex 32`.
 2. Reemplazar en `.env.unified` y reiniciar el addon.
-3. Las cookies `configure_token` viejas quedan inválidas: volver a abrir
-   `/configure?token=<nuevo>`.
+3. Las sesiones `configure_session` viejas quedan inválidas (firma derivada del
+   token si no hay `SESSION_SECRET`; si hay, rotar ambos para invalidar ya).
+4. Volver a abrir `/configure` e ingresar el token nuevo en el formulario.
+
+Para invalidar sólo las sesiones del panel (sin cambiar el token), rotar
+`SESSION_SECRET` y reiniciar; los scripts con `X-Configure-Token` siguen andando.
 
 ## 4. `CONFIG_ENCRYPTION_KEY` (requiere re-cifrar)
 

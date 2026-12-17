@@ -16,10 +16,11 @@
 |---------|---------|
 | **Config cifrada** | `configId` de 128 bits + AES-256-GCM en PostgreSQL; los secretos no viajan en la URL |
 | **Acciones firmadas** | HMAC-SHA256 con `ACTION_SECRET` y TTL de 7 días |
-| **Panel protegido** | `CONFIGURE_TOKEN` por header, cookie `HttpOnly` o `?token=` con rate limit propio |
+| **Panel protegido** | `CONFIGURE_TOKEN` vía login por formulario (`POST /api/auth/login`) o header `X-Configure-Token`; cookie de sesión **firmada HMAC-SHA256** (`configure_session`, `HttpOnly`, `SameSite=Lax`, `Secure` en HTTPS, TTL 2 h configurable), sin guardar el token crudo en el navegador |
+| **Plano admin aislado** | `Origin` validado en mutaciones `/api/*` (CSRF); CORS abierto sólo para el plano de datos, nunca para `/api/*`, `/configure` ni `/auth/*`; `?token=` sólo se canjea en `GET /configure` y redirige sin el token en la URL; `/index.html` protegido también en variantes normalizadas (`//`, `./`, `%`-encoding, mayúsculas en FS case-insensitive) |
 | **SSRF** | Las URLs de backends solo se aceptan con `ALLOW_BACKEND_OVERRIDE=true` (default `false`) |
 | **Headers** | Helmet + CSP `default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'` |
-| **Rate limit** | Global, `/configure`, `/auth/*` y `/api/*` con límites separados |
+| **Rate limit** | Global, `/configure`, `/auth/*`, `/api/*` y login estricto (`LOGIN_RATE_LIMIT_MAX`, default 10/min) |
 | **Body limit** | 256 kb; JSON inválido → 400, payload grande → 413 |
 | **Errores** | 500 genérico sin stack ni detalles internos |
 | **Secretos en Git** | `.gitignore` + `.dockerignore` + `gitleaks` sin hallazgos tras limpiar el historial |
@@ -43,9 +44,10 @@
 |--------|--------|------------|
 | Cert `local-ip.co` vence 2026-12-22 | 🔴 Abierto | Migrar a Oracle + Tailscale Funnel |
 | CI de GitHub bloqueado por billing | 🟡 Abierto | `scripts/ci-local.ps1` mientras tanto |
-| `/configure` con token compartido (sin login propio) | 🟡 Aceptado en LAN | F11 (`config-panel-auth`) antes de exponer a Internet |
-| Tokens en `localStorage` del panel | 🟡 Aceptado en LAN | F11 elimina esa dependencia |
-| Cobertura de tests 71,36 % | 🟡 Abierto | Subir a ≥ 80 % |
+| `/configure` con token compartido (sin magic link ni usuarios) | 🟢 Aceptado para LAN/túnel (F18) | Login propio implementado en F18; magic link + owner binding (F11) quedan para multiusuario |
+| Tokens de Trakt en `localStorage` del panel | 🟡 Aceptado en LAN | La cookie del panel ya no guarda `CONFIGURE_TOKEN`; separar tokens Trakt del navegador requiere F11/F12 |
+| Logout de sesión firmada sin lista de revocación | 🟡 Aceptado (TTL 2 h) | Borra la cookie; rotar `SESSION_SECRET` invalida todas las sesiones al instante |
+| Cobertura de tests 72,81 % | 🟡 Abierto | Subir a ≥ 80 % |
 
 ## Acceso remoto
 

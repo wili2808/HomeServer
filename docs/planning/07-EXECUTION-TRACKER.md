@@ -10,9 +10,9 @@
 | Métrica | Valor Actual | Target | Tendencia |
 |---------|--------------|--------|-----------|
 | **Fase Actual** | Fase A cerrada · Fase B (despliegue) en curso | Fase B completa | 🟡 |
-| **Features Completadas** | **9 completas** (F01–F06, F09, F10, F17) + **2 parciales** (F13 código, F16 scripts) + F07/F08 cubiertas por Oracle | 17 | 🟡 |
-| **Tests Totales** | **211** (207 passed, 4 skipped) | 270+ | 📈 |
-| **Coverage Global** | 71,36 % lines (57,91 % branches) | ≥ 80 % | 🟡 |
+| **Features Completadas** | **10 completas** (F01–F06, F09, F10, F17, F18) + **2 parciales** (F13 código, F16 scripts) + F07/F08 cubiertas por Oracle | 18 | 🟡 |
+| **Tests Totales** | **231** (227 passed, 4 skipped; 20 nuevos F18) | 270+ | 📈 |
+| **Coverage Global** | 72,81 % lines (60,10 % branches) | ≥ 80 % | 🟡 |
 | **Security Gates** | gitleaks + Trivy + tests locales OK; CI sin validar por billing | 6/6 Pass | 🟡 |
 | **CI/CD Pipeline** | Workflow completo; runs bloqueados por billing de GitHub | Completo + Release | 🔴 |
 | **Deploy Status** | Local LAN only (guía Oracle + `compose/vps.yml` listos) | Oracle VPS + Tailscale Funnel | 🟡 |
@@ -44,12 +44,12 @@
 | 2026-12-14 | | | | | |
 | 2026-12-15 | | | | | |
 | 2026-12-16 | | | | | |
+| 2026-12-17 | F18 | ✅ **COMPLETADO** — login del panel con formulario (`POST /api/auth/login`), cookie de sesión firmada HMAC-SHA256 (`configure_session`, HttpOnly/SameSite=Lax/Secure/TTL 2 h), logout/session, rate limit login, CSRF `Origin`, CORS sólo en plano de datos, `/` e `/index.html` protegidos, front con login y redirect 401, auth Trakt unificada; 20 tests nuevos (231 total, 72,81 % lines) | Ninguno | `SESSION_SECRET` con fallback derivado de `CONFIGURE_TOKEN`; sesión stateless (logout borra cookie; rotar `SESSION_SECRET` invalida todo); `X-Configure-Token` se mantiene para scripts | Contenedor reconstruido y verificado en vivo (29/29 checks); F11 extendido/F12 siguen para multiusuario |
 
 ### Semana 2 (Fase A - Cierre)
 
 | Fecha | Feature | Avance | Bloqueos | Decisiones | Próximo Paso |
 |-------|---------|--------|----------|------------|--------------|
-| 2026-12-17 | | | | | |
 | 2026-12-18 | | | | | |
 | 2026-12-19 | | | | | |
 | 2026-12-20 | | | | | |
@@ -95,10 +95,11 @@
 
 | Feature | Estado | Rama | PR | CI | Tests | Docs | Done |
 |---------|--------|------|----|----|-------|------|------|
-| **F11: config-panel-auth** | ⏸️ Deferida (cubierta por `CONFIGURE_TOKEN` + cookie HttpOnly) | — | — | — | 20 (int+e2e) | API, Runbooks | ☐ |
-| **F12: multi-device-config** | ⬜ Not Started (post-migración) | — | — | — | 18 (int+e2e) | API | ☐ |
-| **F14: observability-tracing** | ⏸️ Deferida (costo/beneficio) | — | — | — | 15 (unit+int) | Tempo setup | ☐ |
-| **F15: advanced-ci-cd** | ⏸️ Deferida (requiere CI de GitHub) | — | — | — | Pipeline | Release.yml | ☐ |
+| **F11: config-panel-auth** | 🟡 Parcial (F18 cubre login con token + sesión firmada; falta magic link/owner/multiusuario) | `feature/config-panel-session-auth` (F18) | - | - | 20 (int+e2e) | API, Runbooks | ☐ |
+| **F12: multi-device-config** | ⬜ Not Started (post-migración) | - | - | - | 18 (int+e2e) | API | ☐ |
+| **F14: observability-tracing** | ⏸️ Deferida (costo/beneficio) | - | - | - | 15 (unit+int) | Tempo setup | ☐ |
+| **F15: advanced-ci-cd** | ⏸️ Deferida (requiere CI de GitHub) | - | - | - | Pipeline | Release.yml | ☐ |
+| **F18: config-panel-session-auth** | ✅ **DONE** | `feature/config-panel-session-auth` | pendiente | lint + 231 tests locales + vivo 29/29 OK (CI bloqueado por billing) | **20** nuevos (session/panel/rate-limit) | 72,81 % lines | Seguridad, OpenAPI, Guía, Runbook | ☑ |
 
 > F13, F16 y F17 ya figuran en la tabla de Fase B para no duplicar su estado.
 
@@ -151,6 +152,7 @@
 | ADR-005 | 2026-11-19 | Testcontainers para integration tests | Realismo, aislamiento | Mocks-only, Docker Compose en CI |
 | ADR-006 | 2026-12-12 | Migrar el stack completo a Oracle Always Free + Tailscale Funnel | PC 24/7, cert local vence 22/12, costo $0 | Cloudflare Tunnel (requiere dominio), VPS x86 paga, seguir en la PC |
 | ADR-007 | 2026-12-12 | Backups diarios sin Comet/MediaFusion DB por defecto | Son cachés de 6.5 GB/1 GB reconstruibles; el backup lean baja a 76 MB | Respaldar todo (1 GB/día), sólo unified (perder historial de caché) |
+| ADR-008 | 2026-12-17 | Sesión del panel en cookie firmada HMAC-SHA256 (`configure_session`), login por formulario, CSRF por `Origin` y CORS sólo en plano de datos | F18: evitar token crudo en cookie/localStorage, cerrar bypass de `/` y `/index.html`, aislar `/api/*` | JWT con estado en DB, cookie con token crudo, magic link (queda en F11) |
 
 ---
 

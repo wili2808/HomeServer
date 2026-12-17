@@ -315,7 +315,7 @@ curl -fsS http://127.0.0.1:3334/health/ready
 - Comparar `.env.restore` con `.env` y mover a mano si corresponde.
 - Comparar `configs.restore/` con `configs/`.
 - Verificar que `CONFIG_ENCRYPTION_KEY` sea la misma que la del backup.
-- Abrir `/configure?token=...` y probar un manifiesto `configId`.
+- Abrir `/configure` (ingresar el token en el login) y probar un manifiesto `configId`.
 
 ### Restore en una VPS limpia
 

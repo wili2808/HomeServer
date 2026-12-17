@@ -535,9 +535,10 @@ curl -fsS https://homeserver-oracle.<tailnet>.ts.net/health/ready
 ```
 
 > **Funnel es público.** Cualquiera que conozca la URL puede llegar al addon.
-> Por eso `/configure` y `/api/*` deben quedar protegidos con `CONFIGURE_TOKEN`.
-> Las rutas del addon (`/c/<configId>/…`) son públicas por diseño, pero el
-> `configId` es un secreto de 128 bits: no lo publiques.
+> Por eso `/configure` y `/api/*` deben quedar protegidos con `CONFIGURE_TOKEN`
+> (login del panel con sesión firmada desde F18, o `X-Configure-Token` para
+> scripts). Las rutas del addon (`/c/<configId>/…`) son públicas por diseño,
+> pero el `configId` es un secreto de 128 bits: no lo publiques.
 
 ### 4.10 Configuración final del addon
 
@@ -556,6 +557,8 @@ PUBLIC_HTTPS_URL=
 
 # Obligatorio al estar expuesto a Internet.
 CONFIGURE_TOKEN=<token-largo-y-aleatorio>
+# Recomendado: firma propia de la cookie de sesión del panel (openssl rand -hex 32).
+SESSION_SECRET=<secreto-hmac-aleatorio>
 ```
 
 > `TRUST_PROXY=1` es correcto **sólo** porque Tailscale está delante. No lo
@@ -578,7 +581,9 @@ curl -fsS https://homeserver-oracle.<tailnet>.ts.net/api/server-info | head
 ### 4.11 Reconfigurar Stremio
 
 1. Abrir en el navegador:
-   `https://homeserver-oracle.<tailnet>.ts.net/configure?token=<CONFIGURE_TOKEN>`
+   `https://homeserver-oracle.<tailnet>.ts.net/configure`
+   e ingresar `<CONFIGURE_TOKEN>` en el formulario de login (o una vez
+   `/configure?token=<CONFIGURE_TOKEN>`).
 2. Revisar Trakt, claves de TMDB/Fanart/RPDB y catálogos.
 3. Guardar. La página genera una URL nueva:
    `stremio://homeserver-oracle.<tailnet>.ts.net/c/<configId>/manifest.json`.
@@ -809,7 +814,8 @@ sudo reboot   # si hay kernel nuevo
 |---|---|
 | `CONFIG_ENCRYPTION_KEY` | **No rotar sin migración**: invalida todas las configs |
 | `ACTION_SECRET` | Invalida enlaces de acción viejos (se regeneran) |
-| `CONFIGURE_TOKEN` | Hay que volver a abrir `/configure?token=...` |
+| `CONFIGURE_TOKEN` | Hay que ingresar el token nuevo en `/configure` (o abrir `/configure?token=...`) |
+| `SESSION_SECRET` | Invalida todas las sesiones del panel; los usuarios vuelven a ingresar el token |
 | `UNIFIED_DB_PASSWORD` | Cambiar en Postgres y en `compose/.env` a la vez |
 | Claves de Trakt/TMDB/Fanart/RPDB | Reconfigurar en `/configure` |
 | `REAL_DEBRID_API_KEY` | Reiniciar Comet/MediaFusion/AIOStreams |
@@ -920,7 +926,7 @@ Causas típicas:
 - [ ] Restaurar `unified-db` y el volumen de AIOStreams.
 - [ ] Construir y levantar el stack.
 - [ ] Instalar Tailscale, habilitar HTTPS/Funnel, desactivar expiración de clave.
-- [ ] Configurar `PUBLIC_URL`, `SERVER_URL`, `TRUST_PROXY=1`, `CONFIGURE_TOKEN`.
+- [ ] Configurar `PUBLIC_URL`, `SERVER_URL`, `TRUST_PROXY=1`, `CONFIGURE_TOKEN` y `SESSION_SECRET`.
 - [ ] Verificar salud, manifiesto, catálogo, stream y acciones.
 - [ ] Correr `tests/load/smoke.js` contra la VPS (ver `tests/load/README.md`).
 - [ ] Opcional: `mixed-load.js` con `VUS=10` para comparar con la PC.
@@ -1082,7 +1088,7 @@ sudo tailscale up --hostname=homeserver-oracle --ssh
 # Habilitar HTTPS + Funnel + desactivar key expiry en el panel
 sudo tailscale funnel --bg 3334
 
-# Editar .env.unified: PUBLIC_URL, SERVER_URL, TRUST_PROXY=1, CONFIGURE_TOKEN
+# Editar .env.unified: PUBLIC_URL, SERVER_URL, TRUST_PROXY=1, CONFIGURE_TOKEN y SESSION_SECRET
 docker compose -f compose/vps.yml up -d stremio-unified
 curl -fsS https://homeserver-oracle.<tailnet>.ts.net/health/ready
 ```

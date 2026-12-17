@@ -15,7 +15,7 @@
 | **01** | `01-LIMPIEZA-SEGURIDAD-GITHUB.md` | Limpieza de secretos, historial Git, hardening para publicación segura en GitHub | ✅ Ejecutado (F01) |
 | **02** | `02-ANEXO-DESPLIEGUE.md` | **Anexo:** dónde corre el addon y cómo se termina el TLS (opciones, diagramas, variables) | 🟢 Referencia viva |
 | **03** | `03-FEATURE-BREAKDOWN.md` | Desglose completo en features independientes, ordenadas por dependencias | 🟢 Referencia viva |
-| **04** | `04-TEST-STRATEGY.md` | Estrategia de testing: unit, integration, contract, e2e, performance, security | 🟢 Referencia viva (211 tests) |
+| **04** | `04-TEST-STRATEGY.md` | Estrategia de testing: unit, integration, contract, e2e, performance, security | 🟢 Referencia viva (231 tests) |
 | **05** | `05-CI-CD-PIPELINE.md` | Pipeline GitHub Actions: lint, test, build, scan, deploy, release | 🟡 Workflow listo; billing bloquea runs |
 | **06** | `06-QUALITY-GATES.md` | Quality gates obligatorios por fase (Definition of Done) | 🟡 Gate de coverage 80 % sin cumplir |
 | **07** | `07-EXECUTION-TRACKER.md` | Tracker de ejecución: estado, due dates, bloqueos, responsable | 🟢 Actualizado |

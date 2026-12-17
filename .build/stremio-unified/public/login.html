@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HomeServer Unified — Acceso</title>
+<style>
+:root {
+  --bg-page: #0d0d0f;
+  --bg-surface: #141418;
+  --bg-input: #0d0d0f;
+  --text-primary: #e8e8ed;
+  --text-secondary: #9898a8;
+  --text-tertiary: #686878;
+  --border: rgba(255,255,255,0.06);
+  --border-hover: rgba(255,255,255,0.12);
+  --accent: #e85d5d;
+  --accent-hover: #f06f6f;
+  --accent-dim: rgba(232,93,93,0.12);
+  --radius-sm: 6px;
+  --radius-lg: 14px;
+  --font: -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: var(--font);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  padding: 2rem 1rem;
+  line-height: 1.5;
+}
+.card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.75rem 1.5rem;
+}
+h1 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  text-align: center;
+  margin-bottom: 0.3rem;
+}
+h1 .mark { color: var(--accent); }
+.subtitle {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  text-align: center;
+  margin-bottom: 1.4rem;
+}
+label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: 0.35rem;
+}
+input[type="password"] {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-family: inherit;
+}
+input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+button {
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.9rem;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+button:disabled { opacity: 0.65; cursor: wait; }
+.status {
+  min-height: 1.25rem;
+  margin-top: 0.75rem;
+  font-size: 0.82rem;
+  color: #f06f6f;
+  text-align: center;
+}
+.hint {
+  margin-top: 1rem;
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  text-align: center;
+}
+</style>
+</head>
+<body>
+<main class="card">
+  <h1><span class="mark">◈</span> HomeServer Unified</h1>
+  <p class="subtitle">Panel de configuración protegido</p>
+  <form id="loginForm" autocomplete="off">
+    <label for="token">Token de configuración</label>
+    <input type="password" id="token" name="token" autocomplete="current-password" required autofocus>
+    <button type="submit" id="submitBtn">Ingresar</button>
+  </form>
+  <div id="status" class="status" role="alert" aria-live="polite"></div>
+  <p class="hint">La sesión queda en una cookie HttpOnly firmada; el token no se guarda en el navegador.</p>
+</main>
+<script>
+(function () {
+  const form = document.getElementById('loginForm');
+  const input = document.getElementById('token');
+  const button = document.getElementById('submitBtn');
+  const status = document.getElementById('status');
+
+  function setError(message) {
+    status.textContent = message || '';
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const token = input.value.trim();
+    if (!token) {
+      setError('Ingresá el token de configuración.');
+      return;
+    }
+
+    button.disabled = true;
+    setError('');
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ token })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        input.value = '';
+        window.location.replace('/configure');
+        return;
+      }
+      const message = (data && data.error && data.error.message)
+        || (typeof data.error === 'string' ? data.error : '')
+        || 'No se pudo iniciar sesión.';
+      setError(message);
+    } catch {
+      setError('No se pudo contactar al servidor.');
+    } finally {
+      button.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

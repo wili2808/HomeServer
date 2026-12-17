@@ -78,9 +78,10 @@ Objetivo: que la TV use el addon **sin depender de la PC** y con TLS válido.
 - [x] Addon unificado (`stremio-unified`): catálogos, meta, streams y acciones
 - [x] Config server-side con `configId` cifrado
 - [x] Panel `/configure` con OAuth Trakt
-- [x] Tests (211), lint y métricas Prometheus
+- [x] Tests (231), lint y métricas Prometheus
+- [x] Login propio del panel con formulario y sesión firmada (F18)
+- [ ] Magic link/owner/multiusuario (F11 extendido)
 - [ ] Multi-dispositivo (F12)
-- [ ] Login propio del panel (F11)
 
 ## Fase 7 — Escala ⬜
 

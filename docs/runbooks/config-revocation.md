@@ -103,14 +103,14 @@ done
 
 ## 7. Reinstalar en el dispositivo
 
-1. Abrir `/configure?token=<CONFIGURE_TOKEN>`.
+1. Abrir `/configure` e ingresar el token en el login (o `/configure?token=<CONFIGURE_TOKEN>`).
 2. Guardar la config y copiar la URL `/c/<nuevo>/manifest.json`.
 3. En Stremio: Addons → desinstalar el viejo → instalar con la URL nueva.
 4. Verificar catálogos y un stream.
 
 ## 8. Prevención
 
-- Usar `CONFIGURE_TOKEN` siempre que el addon salga de la LAN.
+- Usar `CONFIGURE_TOKEN` (login del panel o `X-Configure-Token`) siempre que el addon salga de la LAN.
 - No compartir la URL con `configId` en capturas o chats.
 - Revisar `user_configs` una vez al mes.
 - Cuando F12 esté implementado, usar “Mis Dispositivos” para revocar con un clic.

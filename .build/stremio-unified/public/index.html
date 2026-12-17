@@ -62,6 +62,11 @@ body {
   font-size: 0.85rem;
   margin-top: 0.25rem;
 }
+.header-logout {
+  margin-top: 0.6rem;
+}
+.header-logout .btn { color: var(--text-secondary); }
+.header-logout .btn:hover { color: var(--text-primary); }
 /* Cards */
 .card {
   background: var(--bg-surface);
@@ -341,6 +346,9 @@ select {
   <div class="header">
     <h1><span class="mark">◈</span> HomeServer Unified</h1>
     <p>Addon unificado para Stremio</p>
+    <div class="header-logout">
+      <button id="panelLogoutBtn" class="btn btn-sm btn-ghost" type="button">Cerrar sesión del panel</button>
+    </div>
   </div>
 
   <!-- Trakt Auth -->
@@ -746,7 +754,7 @@ async function startDeviceFlow() {
     const r = await fetch(SERVER + '/auth/trakt/device/start', { method: 'POST' });
     const data = await r.json();
     if (!r.ok || !data.userCode) {
-      statusEl.textContent = data.error || 'No se pudo iniciar el flujo.';
+      statusEl.textContent = extractApiError(data) || 'No se pudo iniciar el flujo.';
       return;
     }
 
@@ -918,6 +926,20 @@ function buildConfig() {
   return c;
 }
 
+function extractApiError(data) {
+  if (!data) return '';
+  const err = data.error;
+  if (typeof err === 'string') return err;
+  if (err && typeof err.message === 'string') return err.message;
+  if (typeof data.message === 'string') return data.message;
+  return '';
+}
+
+function redirectToLogin() {
+  // `/configure` muestra el formulario de acceso si no hay sesión válida.
+  window.location.assign('/configure');
+}
+
 // Guarda la config cifrada en el servidor (F03) y devuelve su configId.
 // Reutiliza el configId de esta sesión para no crear filas nuevas en cada clic.
 async function saveServerConfig(config) {
@@ -932,6 +954,11 @@ async function saveServerConfig(config) {
     body: JSON.stringify({ config })
   });
 
+  if (res.status === 401) {
+    redirectToLogin();
+    throw new Error('La sesión expiró. Ingresá nuevamente el token del panel.');
+  }
+
   if (method === 'PATCH' && res.status === 404) {
     // La config fue revocada o expiró: se crea una nueva.
     currentConfigId = null;
@@ -942,7 +969,8 @@ async function saveServerConfig(config) {
     let detail = '';
     try {
       const data = await res.json();
-      if (data && data.error) detail = ': ' + data.error;
+      const message = extractApiError(data);
+      if (message) detail = ': ' + message;
     } catch { /* respuesta sin JSON */ }
     throw new Error('No se pudo guardar la configuración' + detail);
   }
@@ -951,6 +979,16 @@ async function saveServerConfig(config) {
   if (!data || !data.configId) throw new Error('El servidor no devolvió un configId');
   return data.configId;
 }
+
+document.getElementById('panelLogoutBtn').addEventListener('click', async () => {
+  try {
+    await fetch(SERVER + '/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin'
+    });
+  } catch { /* la cookie se limpia igual en el próximo acceso */ }
+  redirectToLogin();
+});
 
 function showToast(msg, duration) {
   const el = document.getElementById('toast');
@@ -971,7 +1009,14 @@ let currentConfigId = localStorage.getItem('config_id') || null;
 
 async function resolveBaseUrl() {
   try {
-    const r = await fetch(SERVER + '/api/server-info', { cache: 'no-store' });
+    const r = await fetch(SERVER + '/api/server-info', {
+      cache: 'no-store',
+      credentials: 'same-origin'
+    });
+    if (r.status === 401) {
+      redirectToLogin();
+      return baseUrl;
+    }
     if (r.ok) {
       const d = await r.json();
       // Si hay HTTPS disponible, es la única dirección que Stremio acepta en la TV.

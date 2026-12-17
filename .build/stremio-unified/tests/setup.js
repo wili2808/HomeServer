@@ -16,3 +16,5 @@ process.env.RATE_LIMIT_MAX = '10000';
 process.env.AUTH_RATE_LIMIT_MAX = '10000';
 process.env.API_RATE_LIMIT_MAX = '10000';
 process.env.CONFIGURE_RATE_LIMIT_MAX = '10000';
+process.env.LOGIN_RATE_LIMIT_MAX = '10000';
+process.env.SESSION_SECRET = 'test-session-secret';

@@ -1,9 +1,10 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import crypto from 'crypto';
 import { postgresPool } from '../db/postgres.js';
 import { getCached } from '../middleware/cache.js';
 import { serverBase } from '../config.js';
-import { parseCookies, safeEqual, sanitizeOrigin, requestOrigin } from '../lib/security.js';
+import { sanitizeOrigin, requestOrigin } from '../lib/security.js';
+import { requireConfigureAccess as requireConfigureToken } from '../middleware/configure-auth.js';
 
 const TRAKT_API = 'https://api.trakt.tv';
 const TRAKT_CLIENT_ID = process.env.TRAKT_CLIENT_ID;
@@ -31,21 +32,8 @@ function escapeHtml(value) {
   }[char]));
 }
 
-/**
- * Los endpoints que canjean/refrescan tokens sólo deben ser accesibles desde
- * la página de configuración. Si CONFIGURE_TOKEN está definido, se exige.
- */
-function requireConfigureToken(req, res, next) {
-  const expected = process.env.CONFIGURE_TOKEN;
-  if (!expected) return next();
-  // Header o cookie HttpOnly. Ya no se acepta `?token=`: quedaba en logs de
-  // acceso y en el historial del navegador.
-  const provided = req.get('x-configure-token') || parseCookies(req).configure_token;
-  if (!safeEqual(provided, expected)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-  next();
-}
+// Los endpoints que canjean/refrescan tokens usan requireConfigureAccess:
+// sesión firmada del panel, header X-Configure-Token o modo abierto sin token.
 
 // ─── Estado en memoria para los flujos OAuth ─────────────────────────
 // PKCE: state -> code_verifier (10 min)
@@ -578,7 +566,7 @@ router.get('/device/poll', async (req, res) => {
   }
 });
 
-router.post('/refresh', requireConfigureToken, async (req, res) => {
+router.post('/refresh', requireConfigureToken, express.json({ limit: '256kb' }), async (req, res) => {
   const { refresh_token } = req.body;
   if (!refresh_token) {
     return res.status(400).json({ error: 'Missing refresh_token' });
@@ -659,7 +647,7 @@ router.get('/setup', requireConfigureToken, (req, res) => {
   `);
 });
 
-router.post('/exchange', requireConfigureToken, async (req, res) => {
+router.post('/exchange', requireConfigureToken, express.json({ limit: '256kb' }), async (req, res) => {
   const { code } = req.body;
   if (!code) return res.status(400).json({ error: 'Missing code' });
 

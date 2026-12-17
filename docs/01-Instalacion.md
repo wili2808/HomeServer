@@ -27,7 +27,8 @@
    cp .env compose/.env                 # Compose lee su .env desde compose/
    ```
    Editar `.env` con Real-Debrid, TMDB, Trakt y contraseñas de bases de datos.
-   Editar `.env.unified` con Trakt, TMDB, `ACTION_SECRET` y `CONFIGURE_TOKEN`.
+   Editar `.env.unified` con Trakt, TMDB, `ACTION_SECRET`, `CONFIGURE_TOKEN`,
+   `SESSION_SECRET` y `CONFIG_ENCRYPTION_KEY`.
 
 3. Crear la red y los volúmenes externos:
    ```bash
@@ -53,7 +54,7 @@
 | Servicio | URL local | Notas |
 |----------|-----------|-------|
 | Addon unificado | http://localhost:3334 | HTTP en LAN; HTTPS en `:3443` |
-| Panel `/configure` | http://localhost:3334/configure | Requiere `CONFIGURE_TOKEN` |
+| Panel `/configure` | http://localhost:3334/configure | Requiere `CONFIGURE_TOKEN` (login con formulario) |
 | Portainer | http://localhost:9000 | Solo localhost |
 | Homepage | http://localhost:3000 | Solo localhost |
 | Uptime Kuma | http://localhost:3001 | Solo localhost |

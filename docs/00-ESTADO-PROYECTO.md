@@ -1,6 +1,6 @@
 # 00 — Estado del Proyecto y Próximos Pasos
 
-> **Última revisión:** 2026-12-13 · **HEAD:** `c28f6ca`
+> **Última revisión:** 2026-12-17 · **Rama:** `feature/config-panel-session-auth` (F18)
 > **Este documento es la fuente de verdad del estado.** Si algo no coincide con otro doc,
 > vale esto (y se corrige el otro doc).
 
@@ -23,7 +23,7 @@ CI de GitHub y terminar la configuración externa (backups remotos, Healthchecks
 | Seguridad | 🟢 (LAN) / 🟡 (Internet) | `configId` + AES-256-GCM, HMAC en acciones, SSRF, rate limit, CSP, `/configure` con token |
 | Operación | 🟢 | Docker, healthchecks, límites, logs rotados, backups, heartbeat, runbooks |
 | Resiliencia | 🟢 | Circuit breaker, timeouts por proveedor, techo de 8 s en `/stream`, caché con SWR |
-| Calidad | 🟡 | 211 tests (207 pass / 4 skipped), lint limpio, cobertura **71,36 %** (target 80 %) |
+| Calidad | 🟡 | 231 tests (227 pass / 4 skipped), lint limpio, cobertura **72,81 %** (target 80 %) |
 | CI/CD | 🟡 | Workflow completo, pero **GitHub Actions bloqueado por billing** |
 | Despliegue | 🟡 | Solo LAN; guía Oracle + `compose/vps.yml` listos; ARM64 verificado |
 | Documentación | 🟢 | Planning, runbooks, OpenAPI, guías y esta consolidación |
@@ -44,7 +44,7 @@ CI de GitHub y terminar la configuración externa (backups remotos, Healthchecks
 - **Acciones Trakt** firmadas con HMAC-SHA256 (TTL 7 días).
 - **Config server-side**: `configId` de 128 bits, cifrado AES-256-GCM en PostgreSQL,
   caché de lectura e invalidación; rutas `/c/:configId/...` y legacy con `Deprecation`.
-- **Panel `/configure`**: OAuth Trakt (Device Code + PKCE) y guardado vía API.
+- **Panel `/configure`**: login por formulario con `CONFIGURE_TOKEN` + cookie de sesión firmada (F18), OAuth Trakt (Device Code + PKCE) y guardado vía API.
 - **Métricas** `/metrics` protegidas con `METRICS_TOKEN`.
 
 ### 3.2 Infraestructura
@@ -59,7 +59,8 @@ CI de GitHub y terminar la configuración externa (backups remotos, Healthchecks
 ### 3.3 Seguridad
 
 - Secretos fuera del repositorio; `gitleaks` sin hallazgos tras la limpieza de historial.
-- `CONFIGURE_TOKEN` + cookie `HttpOnly`; `/api/*` con rate limit propio.
+- `CONFIGURE_TOKEN` con login por formulario/header; cookie de sesión firmada HMAC-SHA256 (`HttpOnly`, `SameSite=Lax`, `Secure` en HTTPS, TTL 2 h configurable) sin guardar el token crudo; rate limit estricto de login.
+- `Origin` validado en mutaciones `/api/*` (CSRF); CORS abierto sólo para el plano de datos (`/manifest.json`, `/c/:configId/...`); `/`, `/index.html`, `/configure` y `/api/*` protegidos.
 - SSRF mitigado: las URLs de backends solo se aceptan con `ALLOW_BACKEND_OVERRIDE=true`.
 - Helmet + CSP, body limit 256 kb, errores 500 genéricos, JSON inválido 400 / payload 413.
 - Rotación de `CONFIG_ENCRYPTION_KEY` sin cambiar `configId` (`rotate-config-key.js`).
@@ -75,8 +76,8 @@ CI de GitHub y terminar la configuración externa (backups remotos, Healthchecks
 
 ### 3.5 Calidad y CI
 
-- **211 tests** (207 passed, 4 skipped) en 28 suites; **lint limpio**.
-- Cobertura medida el 2026-12-13: **71,36 % líneas**, 57,91 % ramas.
+- **231 tests** (227 passed, 4 skipped) en 31 suites (30 ejecutadas); **lint limpio**.
+- Cobertura medida el 2026-12-17: **72,81 % líneas**, 60,10 % ramas (incluye F18).
 - 62 contract tests sin red (Trakt, TMDB, RPDB, Fanart) + 4 de integración opcionales.
 - `ci.yml` con gitleaks, lint, tests+cobertura, audit, build, Trivy, SBOM y push a GHCR;
   Dependabot semanal. **Bloqueado por billing de GitHub, no por el workflow.**
@@ -105,11 +106,12 @@ CI de GitHub y terminar la configuración externa (backups remotos, Healthchecks
 
 ### P2 — Fase C / producto
 
-- [ ] **F11 — `config-panel-auth`**: login real para `/configure` (hoy cubierto por `CONFIGURE_TOKEN`).
+- [x] ~~**F18 — `config-panel-session-auth`**: login del panel con sesión firmada, CSRF/CORS y front de login.~~ (2026-12-17)
+- [ ] **F11 — `config-panel-auth` extendido**: magic link, owner binding y multiusuario (el login básico del panel ya está en F18).
 - [ ] **F12 — `multi-device-config`**: un `configId` por dispositivo, listado y revocación individual.
 - [ ] **F14 — `observability-tracing`**: OpenTelemetry → Tempo (deferida por costo/beneficio).
 - [ ] **F15 — `advanced-ci-cd`**: SBOM, cosign, release automation (requiere CI desbloqueado).
-- [ ] Subir cobertura de **71,36 % → ≥ 80 %**.
+- [ ] Subir cobertura de **72,81 % → ≥ 80 %**.
 - [ ] Decidir si el **DNS opcional** se integra al arranque o se elimina.
 
 ### P3 — Ideas / deuda técnica
@@ -137,11 +139,11 @@ CI de GitHub y terminar la configuración externa (backups remotos, Healthchecks
 3. **Cuando GitHub esté desbloqueado:** CI verde → Branch Protection → imagen GHCR → cosign.
 4. **Migrar a Oracle** siguiendo `docs/11-Guia-Oracle-Cloud.md` y restaurar el backup.
 5. **Correr carga** (`mixed-load`) y verificar SLO en la VPS.
-6. **Recién después:** F11 (login del panel) y F12 (multi-dispositivo).
+6. **Recién después:** F11 extendido (magic link/owner) y F12 (multi-dispositivo).
 
 ---
 
-## 7. Inventario de features (F01–F17)
+## 7. Inventario de features (F01–F18)
 
 | ID | Feature | Estado | Nota |
 |----|---------|--------|------|
@@ -155,13 +157,14 @@ CI de GitHub y terminar la configuración externa (backups remotos, Healthchecks
 | F08 | cloudflare-tunnel | 🔀 No se ejecuta | Solo si hay dominio propio |
 | F09 | automated-backups | ✅ DONE | Falta configurar destino remoto |
 | F10 | external-monitoring | ✅ DONE | Falta cuenta Healthchecks real |
-| F11 | config-panel-auth | ⏸️ Deferida | Cubierta parcialmente por `CONFIGURE_TOKEN` |
+| F11 | config-panel-auth | 🟡 Parcial | F18 cubre login con token + sesión; falta magic link/owner |
 | F12 | multi-device-config | ⬜ No iniciada | Post-migración |
 | F13 | observability-metrics | 🟡 Código OK | Falta Grafana Cloud |
 | F14 | observability-tracing | ⏸️ Deferida | Costo/beneficio |
 | F15 | advanced-ci-cd | ⏸️ Deferida | Requiere CI desbloqueado |
 | F16 | load-testing | 🟡 Scripts OK | Falta carga real en VPS |
 | F17 | runbooks-docs | ✅ DONE | 7 runbooks + OpenAPI |
+| F18 | config-panel-session-auth | ✅ DONE | Login formulario, cookie firmada, CSRF/CORS, 20 tests nuevos |
 
 ---
 
@@ -203,6 +206,7 @@ CI de GitHub y terminar la configuración externa (backups remotos, Healthchecks
 - **ADR-002:** HMAC-SHA256 en acciones Trakt (TTL 7 días por caché de Stremio).
 - **ADR-006:** migrar el stack a **Oracle Always Free + Tailscale Funnel** (0 €, TLS automático).
 - **ADR-007:** backups diarios **sin** Comet/MediaFusion por defecto (son cachés reconstruibles).
+- **ADR-008:** sesión del panel en cookie firmada HMAC-SHA256 (`configure_session`) emitida por login; sin token crudo en navegador, `Origin`/CSRF y CORS sólo en plano de datos (F18).
 
 ---
 

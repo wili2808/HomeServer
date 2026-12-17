@@ -3,9 +3,9 @@
 > **Objetivo:** Criterios objetivos, medibles y obligatorios para considerar una feature/phase "Done".
 > Sin quality gates → no hay merge a `develop` ni release a `master`.
 
-> **Estado real (2026-12-13):** los gates de lint, tests, contract tests, audit,
+> **Estado real (2026-12-17):** los gates de lint, tests, contract tests, audit,
 > build, Trivy y gitleaks se cumplen localmente. **El gate de cobertura ≥ 80 %
-> no se cumple** (71,36 %). El pipeline de CI no puede validarse por el billing
+> no se cumple** (72,81 %). El pipeline de CI no puede validarse por el billing
 > de GitHub. Los gates de deploy/release quedan para después de Oracle.
 
 ---

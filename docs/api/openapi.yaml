@@ -7,10 +7,18 @@ info:
     acciones de Trakt. La configuración se guarda cifrada en `unified-db` y la
     URL sólo lleva un `configId` de 128 bits.
 
-    Autenticación del panel: header `X-Configure-Token` o cookie HttpOnly
-    `configure_token` (obtenida abriendo `/configure?token=...`). Sin
+    Autenticación del panel (F18): el formulario de `/configure` hace
+    `POST /api/auth/login` con `{"token":"..."}` y recibe una cookie de sesión
+    firmada HMAC-SHA256 `configure_session` (`HttpOnly`, `SameSite=Lax`, TTL
+    2 h por defecto). El primer acceso también puede ser
+    `GET /configure?token=...`: se canjea por la cookie y redirige sin el token
+    en la URL. Los scripts pueden usar el header `X-Configure-Token`. Sin
     `CONFIGURE_TOKEN` configurado, el panel queda abierto (sólo recomendado en
     LAN).
+
+    Las mutaciones `/api/*` con header `Origin` de otro sitio se rechazan con
+    `403 invalid_origin` (CSRF). CORS abierto sólo en el plano de datos
+    (`/manifest.json`, `/c/:configId/...`), nunca en `/api/*` ni `/configure`.
 
     Errores de config: `404` config inexistente/revocada, `410` expirada,
     `503` error de almacenamiento.
@@ -231,14 +239,35 @@ paths:
   /configure:
     get:
       tags: [Config]
-      summary: Página de configuración
+      summary: Página de configuración (login o panel)
       parameters:
         - name: token
           in: query
           required: false
-          description: Primer acceso; se guarda como cookie HttpOnly
+          description: |
+            Bootstrap opcional: si coincide con `CONFIGURE_TOKEN`, emite la
+            cookie de sesión firmada y redirige a `/configure` sin el token.
           schema:
             type: string
+      responses:
+        '200':
+          description: HTML del panel si hay sesión (o login si el panel está abierto)
+          content:
+            text/html:
+              schema:
+                type: string
+        '302':
+          description: Token de bootstrap válido; cookie de sesión emitida
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        '401':
+          description: Sin sesión o token inválido (devuelve la página de login)
+  /index.html:
+    get:
+      tags: [Config]
+      summary: Página del panel (requiere sesión como `/configure`)
       responses:
         '200':
           description: HTML del panel
@@ -247,13 +276,87 @@ paths:
               schema:
                 type: string
         '401':
-          description: Token requerido o inválido
+          description: Sin sesión (devuelve login)
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Inicia sesión en el panel con el token de configuración
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Cookie de sesión firmada emitida
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: configure_session=<firmada>; Path=/; HttpOnly; SameSite=Lax
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  expiresAt:
+                    type: string
+                    format: date-time
+        '401':
+          description: Token incorrecto (`invalid_token`)
+        '403':
+          description: Origin cruzado (`invalid_origin`)
+        '429':
+          description: Rate limit de login (`rate_limited`)
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Cierra la sesión del panel (limpia la cookie)
+      responses:
+        '200':
+          description: Cookie limpiada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+  /api/auth/session:
+    get:
+      tags: [Auth]
+      summary: Verifica si la cookie de sesión del panel es válida
+      responses:
+        '200':
+          description: Sesión válida o panel abierto
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  authenticated:
+                    type: boolean
+                  authRequired:
+                    type: boolean
+                  expiresAt:
+                    type: string
+                    format: date-time
+        '401':
+          description: Sin sesión o expirada (`unauthorized` / `session_expired`)
   /api/server-info:
     get:
       tags: [Config]
       summary: Estado no sensible del servidor
       security:
         - ConfigureToken: []
+        - ConfigureSession: []
       responses:
         '200':
           description: Versión, storage y flags de seguridad
@@ -276,6 +379,7 @@ paths:
       summary: Crea una configuración cifrada
       security:
         - ConfigureToken: []
+        - ConfigureSession: []
       requestBody:
         required: true
         content:
@@ -317,6 +421,7 @@ paths:
       summary: Lee y descifra una configuración
       security:
         - ConfigureToken: []
+        - ConfigureSession: []
       responses:
         '200':
           description: Config descifrada
@@ -342,6 +447,7 @@ paths:
       summary: Actualiza y re-cifra una configuración
       security:
         - ConfigureToken: []
+        - ConfigureSession: []
       requestBody:
         required: true
         content:
@@ -365,6 +471,7 @@ paths:
       summary: Revoca una configuración (soft delete)
       security:
         - ConfigureToken: []
+        - ConfigureSession: []
       responses:
         '200':
           description: Config revocada
@@ -448,6 +555,12 @@ components:
       type: apiKey
       in: header
       name: X-Configure-Token
+      description: Token compartido para scripts/runbooks.
+    ConfigureSession:
+      type: apiKey
+      in: cookie
+      name: configure_session
+      description: Cookie de sesión firmada emitida por `/api/auth/login` o `/configure?token=...`.
   parameters:
     ConfigId:
       name: configId
@@ -466,7 +579,20 @@ components:
         enum: [movie, series]
   responses:
     Unauthorized:
-      description: Token de configuración requerido o inválido
+      description: Sesión/token de configuración requerido o inválido
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: unauthorized
+                  message:
+                    type: string
     ConfigNotFound:
       description: Config inexistente o revocada
     ConfigExpired:

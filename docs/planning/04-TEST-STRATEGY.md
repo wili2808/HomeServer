@@ -3,8 +3,8 @@
 > **Objetivo:** Definir qué, cómo, cuándo y dónde testear para garantizar calidad en cada feature.
 > Basado en auditoría: 93 tests/16 suites iniciales → **155 tests/21 suites** tras F02+F06. Meta: cobertura ≥ 80%, pirámide testing sólida.
 
-> **Estado real (2026-12-13):** **211 tests** (207 passed, 4 skipped) en 28 suites;
-> lint limpio; cobertura **71,36 % líneas**, 57,91 % ramas. Los 62 contract tests y los
+> **Estado real (2026-12-17):** **231 tests** (227 passed, 4 skipped) en 31 suites;
+> lint limpio; cobertura **72,81 % líneas**, 60,10 % ramas. Los 62 contract tests y los
 > 5 scripts k6 existen. Lo pendiente es subir cobertura y correr la carga contra la VPS.
 
 ---

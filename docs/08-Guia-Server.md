@@ -624,9 +624,16 @@ PUBLIC_URL=
 # 1 sólo si hay un proxy de confianza delante (Caddy/Cloudflare/Tailscale).
 # Con los puertos publicados directamente en la LAN, dejar 0.
 TRUST_PROXY=0
-# Opcional: protege /configure y /api/server-info. El primer acceso es
-# /configure?token=... y luego se usa una cookie HttpOnly.
+# Opcional: protege /configure y /api/server-info. El login del panel usa el
+# token (formulario o X-Configure-Token); también se puede abrir una vez
+# /configure?token=... y se canjea por una cookie de sesión firmada.
 CONFIGURE_TOKEN=
+# Opcional: clave HMAC de la cookie de sesión del panel (si falta se deriva del token).
+SESSION_SECRET=
+# Validez de la sesión del panel en segundos (default 7200 = 2 h).
+SESSION_TTL_SECONDS=7200
+# Rate limit del login del panel (intentos/minuto).
+LOGIN_RATE_LIMIT_MAX=10
 ```
 
 Para actualizar las credenciales y reiniciar el addon en un paso:
@@ -691,8 +698,9 @@ npm test -- tests/auth.test.js
 
 El script usa `node --experimental-vm-modules` porque el proyecto es ESM.
 
-Estado actual: **211 tests en 28 suites** (207 passed, 4 skipped; config, firma HMAC,
-manifest, rutas HTTP, Trakt, caché, breaker, timeouts, limiter, seguridad y contratos de APIs).
+Estado actual: **231 tests en 31 suites** (227 passed, 4 skipped; config, firma HMAC,
+manifest, rutas HTTP, Trakt, caché, breaker, timeouts, limiter, seguridad,
+sesión del panel, login rate limit y contratos de APIs).
 
 **Tests de contrato (sin red, mocks de `fetch`):**
 
@@ -719,7 +727,7 @@ No corre por defecto ni en CI: sin `LIVE_API_TESTS` los 4 tests quedan
 GitHub Actions corre en cada push/PR (`.github/workflows/ci.yml`):
 
 1. `gitleaks` sobre el historial completo (falla si aparece un secreto).
-2. `npm ci` + lint + **211 tests** con cobertura (artifact).
+2. `npm ci` + lint + **231 tests** con cobertura (artifact).
 3. `npm audit --omit=dev --audit-level=critical`.
 4. Build de la imagen + **Trivy** (falla en HIGH/CRITICAL, `ignore-unfixed`).
 5. **SBOM** SPDX con Syft (artifact).
@@ -962,7 +970,7 @@ PostgreSQL y devuelve un `configId` de 128 bits (`/c/<configId>/manifest.json`).
   (`encrypted_config` BYTEA, `iv`, `auth_tag`, `expires_at`, `revoked`).
 - Clave: `CONFIG_ENCRYPTION_KEY` (64 hex). Sin ella, `/c/...` no puede descifrar.
 - TTL: `CONFIG_TTL_DAYS` (default 365; `0` = sin expiración).
-- API: `POST/GET/PATCH/DELETE /api/config` (protegida por `CONFIGURE_TOKEN`).
+- API: `POST/GET/PATCH/DELETE /api/config` (protegida por sesión firmada del panel o `X-Configure-Token`).
 - Legacy: `/<base64>/...` sigue funcionando con header `Deprecation: true` y un
   warning en logs (convivencia de 30 días).
 
@@ -1303,15 +1311,24 @@ wsl docker builder prune
 - **`TRUST_PROXY=1` sólo con un proxy de confianza delante.** El contenedor
   publica 3334/3443 directamente en la LAN; con `TRUST_PROXY=1` un cliente puede
   falsear `X-Forwarded-For` y saltar el rate limit.
-- **`CONFIGURE_TOKEN`**: si el addon se expone por túnel/dominio, definilo. La
-  primera visita a `/configure?token=...` se cambia por una cookie `HttpOnly` de
-  12 h y la URL queda limpia. `/api/server-info` también queda protegido.
+- **`CONFIGURE_TOKEN`**: si el addon se expone por túnel/dominio, definilo. El
+  panel `/configure` muestra un formulario de login; al ingresar el token se
+  emite una cookie de sesión **firmada HMAC-SHA256** (`configure_session`,
+  `HttpOnly`, `SameSite=Lax`, `Secure` en HTTPS, TTL 2 h) que **no guarda el
+  token crudo**. También se puede abrir una vez `/configure?token=...`: se
+  canjea por la sesión y redirige sin el token en la URL. Los scripts usan
+  `X-Configure-Token`. Definir `SESSION_SECRET` (64 hex) permite rotar todas
+  las sesiones sin cambiar el token del panel.
+- **CSRF/CORS:** las mutaciones `/api/*` con `Origin` de otro sitio devuelven
+  403; CORS abierto (`*`) queda sólo para el plano de datos (`/manifest.json`,
+  `/c/:configId/...`). `/configure`, `/api/*` y `/auth/*` son same-origin.
 - **Trakt OAuth**: el token ya no se valida por query string (`/auth/trakt/status`
   usa `Authorization: Bearer`). El callback usa `postMessage` con un
   `targetOrigin` concreto y un nonce de un solo uso, nunca `'*'`.
 - **Config server-side (resuelto):** la URL solo lleva un `configId` de 128 bits;
   la config (incluidos tokens) está cifrada con AES-256-GCM en PostgreSQL.
-  Queda como mejora F11 reemplazar el token compartido del panel por login propio.
+  F18 implementó login de panel con sesión firmada; F11 (magic link/owner) y
+  F12 (multi-dispositivo) siguen pendientes para uso multiusuario.
 
 ---
 
@@ -1329,7 +1346,7 @@ wsl docker builder prune
 - [x] AIOStreams self-hosted
 - [x] Addon unificado: catálogos, metadata, streams y acciones Trakt
 - [x] Addon unificado dockerizado (`compose/unified.yml`) con healthcheck y hardening
-- [x] Tests del addon unificado (**211 tests**: 207 passed, 4 skipped) y lint limpio
+- [x] Tests del addon unificado (**231 tests**: 227 passed, 4 skipped) y lint limpio
 - [x] Acciones Trakt firmadas con HMAC + expiración
 - [x] `helmet` + CSP, compresión, rate limit y límite de body
 - [x] Config server-side con `configId` cifrado (F03)
@@ -1344,10 +1361,10 @@ wsl docker builder prune
 - [ ] Configurar backup remoto real (age + B2) y probar restore en la VPS
 - [ ] Crear la cuenta de Healthchecks.io y configurar el ping real
 - [ ] Crear Grafana Cloud, generar `METRICS_TOKEN` y montar dashboards/alertas
-- [ ] Subir cobertura de 71,36 % a ≥ 80 %
+- [ ] Subir cobertura de 72,81 % a ≥ 80 %
 - [ ] Resolver el cache check de Real-Debrid en MediaFusion (`instantAvailability` deshabilitado)
 - [ ] Revisar el DNS opcional (`compose/dns.yml`) e integrarlo al arranque si se usa
-- [ ] F11 (login del panel) y F12 (multi-dispositivo) antes de compartir fuera de la LAN
+- [ ] F11 extendido (magic link/owner) y F12 (multi-dispositivo) antes de compartir fuera de la LAN
 
 ---
 

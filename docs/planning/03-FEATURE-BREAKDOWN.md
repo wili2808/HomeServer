@@ -4,7 +4,7 @@
 > Incluye: checklist, criterios de aceptación, tests requeridos, archivos afectados, dependencias.
 > Ordenadas por dependencias (topológicas).
 
-> **Estado real (2026-12-13):** F01–F06, F09, F10 y F17 completas; F07/F08 se
+> **Estado real (2026-12-17):** F01-F06, F09, F10, F17 y F18 completas; F07/F08 se
 > sustituyen por la migración a Oracle + Tailscale Funnel; F13 y F16 tienen el
 > código/scripts listos pero falta la parte externa (Grafana, VPS); F11, F12,
 > F14 y F15 quedan en Fase C. Ver [`../00-ESTADO-PROYECTO.md`](../00-ESTADO-PROYECTO.md).
@@ -32,6 +32,7 @@
 | **F15** | `advanced-ci-cd` | `feature/advanced-ci-cd` | C | F05 | 8-10 h |
 | **F16** | `load-testing` | `feature/load-testing` | C | F13 | 6-8 h |
 | **F17** | `runbooks-docs` | `feature/runbooks-docs` | C | F07/F08 | 4-6 h |
+| **F18** | `config-panel-session-auth` | `feature/config-panel-session-auth` | C | F03, F04 | 4-6 h |
 
 ---
 
@@ -526,9 +527,61 @@ Se corrigió sin perder datos ejecutando `ALTER USER comet WITH PASSWORD ...` v�
 
 ---
 
-### **F11: config-panel-auth** 🟢 MEDIO
+### **F18: config-panel-session-auth** ✅ BAJO
+**Rama:** `feature/config-panel-session-auth`
+**Objetivo:** login real del panel con formulario + cookie de sesión firmada; proteger `/`, `/index.html`, `/configure` y `/api/*` sin guardar el token crudo; separar CORS del plano de datos y validar `Origin` (CSRF).
+
+#### Checklist
+- [x] **Sesión firmada (`src/lib/session.js`):** HMAC-SHA256 sobre payload `{sub:'admin',iat,exp}`; clave `SESSION_SECRET` (fallback derivado de `CONFIGURE_TOKEN`); TTL 60 s–24 h (default 2 h); verificación en tiempo constante y `iat` con tolerancia de reloj.
+- [x] **Middleware (`src/middleware/configure-auth.js`):** `requireConfigureAccess` para `/`, `/index.html`, `/configure`, `/api/config`, `/api/server-info` y auth Trakt; devuelve login HTML 401 en páginas y JSON `{error:{code,message}}` en API. Acepta cookie firmada, header `X-Configure-Token` y bootstrap `?token=` sólo en `GET /configure`.
+- [x] **Login/logout (`src/routes/auth-panel.js`):** `POST /api/auth/login` valida token en body y emite `configure_session` (`HttpOnly`, `SameSite=Lax`, `Secure` en HTTPS, Path `/`); `POST /api/auth/logout` limpia cookie; `GET /api/auth/session` informa estado. Rate limit estricto `LOGIN_RATE_LIMIT_MAX` (default 10/min).
+- [x] **CSRF y CORS (`src/app.js`):** `requireSameOrigin` en mutaciones `/api/*` (403 `invalid_origin`); CORS `*` sólo en plano de datos; `/api/*`, `/configure`, `/index.html`, `/`, `/auth/*` sin `Access-Control-Allow-Origin`.
+- [x] **Orden de rutas:** `express.static({index:false})` después de las rutas guardadas; guard de ruta normalizada (decode %, `//`, `./`, `\`, mayúsculas) para que ninguna variante de `/index.html` o `/` esquive `requireConfigureAccess`; se eliminó el bypass de `/` e `/index.html`.
+- [x] **Front (`public/login.html`, `public/index.html`):** formulario de login; logout en el panel; los 401 redirigen a `/configure`; extracción de `error.message` real de la API en errores no-JSON/JSON.
+- [x] **Auth Trakt:** `/auth/trakt/refresh`, `/exchange`, `/diagnose` y `/setup` usan `requireConfigureAccess` (sesión o header; sin cookie `configure_token` cruda).
+- [x] **Docs y entorno:** `SESSION_SECRET`, `SESSION_TTL_SECONDS`, `LOGIN_RATE_LIMIT_MAX` en `.env` de ejemplo; OpenAPI, seguridad, guía, runbook de rotación y tracker actualizados.
+
+#### Criterios de Aceptación
+- Sin sesión: `/`, `/index.html`, `/configure` → 401 con formulario; `/api/server-info` y `/api/config` → 401 JSON estructurado.
+- Login correcto devuelve cookie firmada que **no contiene** `CONFIGURE_TOKEN`; manipulada, vencida o con otra clave → 401.
+- `X-Configure-Token` sigue funcionando para scripts y runbooks; `/c/:configId/...` no cambia.
+- Mutación `/api/*` con `Origin` ajeno → 403; `/api/*` no expone CORS abierto; manifest/catálogo sí.
+- Logout limpia cookie; el front vuelve al login ante 401 y muestra el mensaje real de error.
+- Suite completa y `lint` verdes en local; contenedor reconstruido y flujo verificado en vivo (o pendiente explícito en el registro).
+
+#### Tests Requeridos
+- `tests/session.test.js`: firma, expiración, manipulación, `iat` futuro, TTL y flags de cookie.
+- `tests/panel-auth.test.js`: login OK/malo, protección de rutas (incluye variantes normalizadas de `/` e `/index.html`), cookie firmada, bootstrap `?token=`, header legacy, logout, CSRF/Origin, CORS, API con sesión y rutas Trakt.
+- `tests/panel-login-rate-limit.test.js`: 3 intentos/min y 4º 429 JSON.
+- Regresión: `tests/security-hardening.test.js` actualizado (cookie vieja cruda rechazada) y `tests/config-server.test.js` sin cambios de comportamiento.
+
+#### Archivos Afectados
+- `src/lib/session.js` (nuevo)
+- `src/middleware/configure-auth.js` (nuevo)
+- `src/routes/auth-panel.js` (nuevo)
+- `src/app.js`, `src/auth/trakt.js`
+- `public/login.html` (nuevo), `public/index.html`
+- `.env.unified.example`, `.build/stremio-unified/.env.example`
+- `tests/session.test.js`, `tests/panel-auth.test.js`, `tests/panel-login-rate-limit.test.js`, `tests/security-hardening.test.js`, `tests/setup.js`
+- Docs: `docs/00-ESTADO-PROYECTO.md`, `docs/00-Roadmap.md`, `docs/README.md`, `docs/01-Instalacion.md`, `docs/04-Backups.md`, `docs/05-Seguridad.md`, `docs/08-Guia-Server.md`, `docs/11-Guia-Oracle-Cloud.md`, `docs/api/openapi.yaml`, `docs/planning/03-FEATURE-BREAKDOWN.md`, `docs/planning/04-TEST-STRATEGY.md`, `docs/planning/06-QUALITY-GATES.md`, `docs/planning/07-EXECUTION-TRACKER.md`, `docs/planning/00-INDICE-PLANIFICACION.md`, `docs/runbooks/secret-rotation.md`, `docs/runbooks/config-revocation.md`
+
+#### 📋 Registro de Ejecución - 2026-12-17
+
+| Validación | Resultado |
+|------------|-----------|
+| `npm test` | ✅ 231 tests (227 passed, 4 skipped), 31 suites; cobertura 72,81 % líneas |
+| `npm run lint` | ✅ limpio |
+| Verificación en vivo | ✅ contenedor reconstruido y verificado en `:3334`: 29/29 checks OK (401/302, login+cookie firmada, bootstrap `?token=`, CSRF/Origin, CORS, logout, header legacy, variantes de `/index.html`) |
+
+#### Fuera de alcance (sigue en F11/F12)
+- Magic link, owner binding por email, tabla de dispositivos y revocación desde UI.
+- Logout con revocación server-side instantánea: la cookie es stateless; se invalida rotando `SESSION_SECRET`.
+
+---
+
+### **F11: config-panel-auth** 🟡 PARCIAL (F18 cubre login básico)
 **Rama:** `feature/config-panel-auth`  
-**Objetivo:** Panel `/configure` con login (magic link o Cloudflare Access), no token en localStorage
+**Objetivo:** Panel `/configure` multiusuario con magic link/Cloudflare Access, owner binding y devices (F12), sin tokens en localStorage
 
 #### Checklist
 - [ ] **Auth Strategy:** Delegar a Cloudflare Access (si túnel) o Magic Link email (si Tailscale/VPS directo)
